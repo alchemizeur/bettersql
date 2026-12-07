@@ -25,7 +25,7 @@ CLAUSE_END = r"\b(?:group\s+by|order\s+by|having|qualify|limit|window|union|exce
 DATE_ONLY = re.compile(r"'\d{4}-\d{2}-\d{2}'")
 END_OF_DAY = re.compile(r"'\d{4}-\d{2}-\d{2}[ T]23:59(:59(\.9+)?)?'")
 TIME_COL = re.compile(r"[\w.]*(?:_at|_ts|_time|timestamp|datetime)\b", re.I)
-FIXABLE = {"indent", "trailing-comma", "bare-join", "one-equals-one", "null-case", "order-by-in-cte", "keyword-case", "one-column-per-line", "clause-own-line"}
+FIXABLE = {"indent", "trailing-comma", "bare-join", "where-one-equals-one", "null-case", "order-by-in-cte", "keyword-case", "one-column-per-line", "clause-own-line"}
 KW = set("""select from where group by order having qualify limit offset with as on and or not in is null join inner left
 right full outer cross lateral union all distinct case when then else end between like ilike exists asc desc nulls
 first last over partition window filter within cast true false recursive materialized using except intersect values
@@ -180,11 +180,43 @@ STARTERS = re.compile(r"(?:select|with|from|where|group|having|qualify|window|or
                       r"inner|left|right|full|cross|asof|positional|semi|anti|natural|join)\b", re.I)
 
 
+def open_paren(sql, pos):
+    depth = 0
+    for i in range(pos, -1, -1):
+        depth += {")": 1, "(": -1}.get(sql[i], 0)
+        if depth == 0:
+            return i
+    return -1
+
+
+def wheres(sql):
+    lv = levels(sql)
+    for m in re.finditer(r"\bwhere\b", lv, re.I):
+        rest = top_level(sql[m.end():])
+        end = re.search(CLAUSE_END, rest, re.I)
+        stop = m.end() + (end.start() if end else len(rest))
+        while stop > m.end() and sql[stop - 1] in " \t\n":
+            stop -= 1
+        yield m.start(), m.end(), stop
+
+
+def and_breaks(sql, start, stop):
+    breaks, between = [], False
+    for t in re.finditer(r"\b(?:between|and)\b", top_level(sql[start:stop]), re.I):
+        if t.group().lower() == "between":
+            between = True
+        elif between:
+            between = False
+        elif sql[sql.rfind("\n", 0, start + t.start()) + 1:start + t.start()].strip():
+            breaks.append(start + t.start())
+    return breaks
+
+
 def indents(raw):
     sql = mask(raw)
     lv = levels(sql)
     bodies = [(paren, close_paren(sql, paren)) for _, _, _, paren in ctes(sql, sql)]
-    out, delta, pos = [], 0, 0
+    out, delta, pos, wants = [], 0, 0, {}
     for i, line in enumerate(raw.split("\n")):
         start, pos = pos, pos + len(line) + 1
         code = sql[start:start + len(line)]
@@ -195,7 +227,10 @@ def indents(raw):
         at = start + lead
         base = 4 * sum(1 for o, c in bodies if o < at < c)
         word = code.lstrip()
-        if word.startswith(")") or re.match(r",?\s*\w+\s+as\s*(?:(?:not\s+)?materialized\s*)?\(", word, re.I):
+        if word.startswith(")"):
+            o = open_paren(sql, at)
+            want = wants.get(sql.count("\n", 0, o), base) if o >= 0 else base
+        elif re.match(r",?\s*\w+\s+as\s*(?:(?:not\s+)?materialized\s*)?\(", word, re.I):
             want = base
         elif lv[at] != " " or word.startswith(","):
             if STARTERS.match(word):
@@ -206,9 +241,11 @@ def indents(raw):
                 want = base + 4
         else:
             want = max(0, lead + delta)
+            wants[i] = want
             out.append((i, line, want))
             continue
         delta = want - lead
+        wants[i] = want
         out.append((i, line, want))
     return out
 
@@ -352,8 +389,11 @@ def check(raw, dialect=None, caps=None):
     for m in re.finditer(r"\bfrom\s+[\w.]+(?:\s+(?:as\s+)?(?!(?:%s)\b)\w+)?\s*,\s*[\w.]+" % "|".join(KEYWORDS), sql, re.I):
         add(m.start(), "comma-join", "comma join is a hidden CROSS JOIN; write INNER JOIN … ON, or CROSS JOIN if that's the point")
 
-    for m in re.finditer(r"\b(?:where|and)\s+1\s*=\s*1\b", sql, re.I):
-        add(m.start(), "one-equals-one", "1=1 is a debugging scaffold; remove it")
+    for start, end, stop in wheres(mask(raw)):
+        if not re.match(r"\s*1\s*=\s*1\b", sql[end:stop]):
+            add(start, "where-one-equals-one", "open WHERE with 1=1 and give each condition its own AND line, so any one can be commented out")
+        for b in and_breaks(mask(raw), end, stop):
+            add(b, "clause-own-line", "start AND on its own line")
 
     for m in re.finditer(r"\bleft\s+(?:outer\s+)?join\s+([\w.]+)(?:\s+(?:as\s+)?(?!(?:%s)\b)(\w+))?" % "|".join(KEYWORDS), sql, re.I):
         alias = m.group(2) or m.group(1).split(".")[-1]
@@ -368,7 +408,8 @@ def check(raw, dialect=None, caps=None):
             add(m.start(), "left-join-where", f"WHERE filters on '{alias}' after a LEFT JOIN, which makes it an inner join; move the filter into ON, or use INNER JOIN on purpose")
 
     for m in re.finditer(r"\bnot\s+in\s*\(\s*select\b", sql, re.I):
-        add(m.start(), "not-in-subquery", "NOT IN (subquery) returns no rows if the subquery has one NULL; use NOT EXISTS")
+        anti = "ANTI JOIN t ON ..." if dialect == "duckdb" else "LEFT JOIN t ON ... with WHERE t.key IS NULL"
+        add(m.start(), "not-in-subquery", f"NOT IN (subquery) returns no rows if the subquery has one NULL; use an anti-join: {anti}")
 
     for m in re.finditer(r"\b(?:where|on|when|and|or|having)\s+[\w.()]+\s*(?:=|<>|!=)\s*null\b", sql, re.I):
         add(m.start(), "null-compare", "= NULL / <> NULL is never true; use IS NULL / IS NOT NULL")
@@ -470,16 +511,6 @@ def fix(raw):
     raw = edit(raw, spans, "JOIN → INNER JOIN")
 
     sql = strip(raw)
-    spans = []
-    for m in re.finditer(r"\bwhere\s+1\s*=\s*1\s+and\s+", sql, re.I):
-        spans.append((m.start(), m.end(), "where "))
-    for m in re.finditer(r"\s+and\s+1\s*=\s*1\b", sql, re.I):
-        spans.append((m.start(), m.end(), ""))
-    for m in re.finditer(r"\s*\bwhere\s+1\s*=\s*1\b(?!\s+and\b)", sql, re.I):
-        spans.append((m.start(), m.end(), ""))
-    raw = edit(raw, spans, "1=1 removed")
-
-    sql = strip(raw)
     spans = [(m.start(), m.end(), f"coalesce({raw[m.start(1):m.end(1)]}, {raw[m.start(2):m.end(2)]})")
              for m in re.finditer(r"\bcase\s+when\s+([\w.]+)\s+is\s+null\s+then\s+([\w.']+|\d+(?:\.\d+)?)\s+else\s+\1\s+end\b", sql, re.I)]
     raw = edit(raw, spans, "CASE → coalesce")
@@ -500,6 +531,29 @@ def fix(raw):
             start -= 1
         spans.append((start, pos, "\n" + base))
     raw = edit(raw, spans, "clauses moved to their own lines")
+
+    sql = mask(raw)
+    spans = []
+    for start, end, stop in wheres(sql):
+        cond = end + len(raw[end:stop]) - len(raw[end:stop].lstrip())
+        if cond >= stop:
+            continue
+        ind = indent_of(sql, start) + "    "
+        breaks = []
+        for b in and_breaks(sql, end, stop):
+            ws = b
+            while raw[ws - 1] in " \t":
+                ws -= 1
+            breaks.append((ws, b, "\n" + ind))
+        if re.match(r"1\s*=\s*1\b", sql[cond:stop]):
+            spans += breaks
+        elif re.search(r"\bor\b", top_level(sql[cond:stop]), re.I):
+            if "--" not in raw[end:stop] and "/*" not in raw[end:stop]:
+                spans.append((end, stop, " 1=1\n" + ind + "AND (" + raw[cond:stop] + ")"))
+        else:
+            spans.append((end, cond, " 1=1\n" + ind + "AND "))
+            spans += breaks
+    raw = edit(raw, spans, "WHERE 1=1 with one AND per line")
 
     sql = mask(raw)
     spans = []

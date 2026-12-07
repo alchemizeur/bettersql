@@ -4,7 +4,7 @@
   "files": ["evals/files/daily_orders.sql"],
   "expected_behavior": [
     "Replaces BETWEEN with created_at >= '2026-01-01' AND created_at < '2026-02-01', and says the old range dropped most of January 31",
-    "Replaces NOT IN (subquery) with NOT EXISTS, and says why (one NULL customer_id returns zero rows)",
+    "Replaces NOT IN (subquery) with ANTI JOIN test_accounts ON ... (DuckDB), not NOT EXISTS, and says why (one NULL customer_id returns zero rows)",
     "Names the unnamed COUNT(*) and replaces GROUP BY 1 with GROUP BY ALL, since DuckDB has it",
     "Asks which time zone the business counts days in before cutting created_at into days, rather than assuming one"
   ]

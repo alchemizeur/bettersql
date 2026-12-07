@@ -14,7 +14,7 @@ BAD = {
     "null-compare": "SELECT\n    c.id\nFROM customers AS c\nWHERE c.email = NULL\n",
     "between-timestamp": "SELECT\n    o.id\nFROM orders AS o\nWHERE o.created_at BETWEEN '2026-01-01' AND '2026-01-31'\n",
     "select-star": "SELECT\n    *\nFROM orders\n",
-    "one-equals-one": "SELECT\n    o.id\nFROM orders AS o\nWHERE 1=1\n    AND o.id > 3\n",
+    "where-one-equals-one": "SELECT\n    o.id\nFROM orders AS o\nWHERE o.id > 3\n",
     "bare-join": "SELECT\n    o.id\nFROM orders AS o\nJOIN customers AS c\n    ON c.id = o.customer_id\n",
     "distinct-group-by": "SELECT DISTINCT\n    id\n    , SUM(revenue) AS revenue\nFROM t\nGROUP BY id\n",
     "vague-cte-name": "\n-- one row per order: paid ones\nWITH cte_1 AS (\n    SELECT\n        id\n    FROM orders\n)\nSELECT\n    id\nFROM cte_1\n",
@@ -24,9 +24,9 @@ BAD = {
 }
 GOOD = {
     "left-join-where": "SELECT\n    c.id\n    , p.amount\nFROM customers AS c\nLEFT JOIN payments AS p\n    ON p.customer_id = c.id\n    AND p.status = 'paid'\n",
-    "not-in-subquery": "SELECT\n    c.id\nFROM customers AS c\nWHERE NOT EXISTS (SELECT 1 FROM banned AS b WHERE b.customer_id = c.id)\n",
-    "null-compare": "SELECT\n    c.id\nFROM customers AS c\nWHERE c.email IS NULL\n",
-    "between-timestamp": "SELECT\n    o.id\nFROM orders AS o\nWHERE o.created_at >= '2026-01-01'\n    AND o.created_at < '2026-02-01'\n",
+    "not-in-subquery": "SELECT\n    c.id\nFROM customers AS c\nLEFT JOIN banned AS b\n    ON b.customer_id = c.id\nWHERE 1=1\n    AND b.customer_id IS NULL\n",
+    "null-compare": "SELECT\n    c.id\nFROM customers AS c\nWHERE 1=1\n    AND c.email IS NULL\n",
+    "between-timestamp": "SELECT\n    o.id\nFROM orders AS o\nWHERE 1=1\n    AND o.created_at >= '2026-01-01'\n    AND o.created_at < '2026-02-01'\n",
 }
 
 
@@ -59,6 +59,12 @@ class Rules(unittest.TestCase):
         sql = G + 'SELECT\n    o."Select"\n    , o."from date"\nFROM "Orders Table" AS o\n'
         self.assertEqual(rules(sql, "postgres"), set())
 
+    def test_not_in_suggests_the_engines_anti_join(self):
+        sql = G + BAD["not-in-subquery"]
+        msgs = {d: " ".join(m for _, r, m in check(sql, d, DEFAULT[d]) if r == "not-in-subquery") for d in ("duckdb", "postgres")}
+        self.assertIn("ANTI JOIN", msgs["duckdb"])
+        self.assertIn("IS NULL", msgs["postgres"])
+
     def test_missing_grain(self):
         self.assertIn("missing-grain", rules(BAD["select-star"], "duckdb"))
 
@@ -77,10 +83,24 @@ class Fix(unittest.TestCase):
                 self.assertEqual(applied, [])
 
     def test_fix_clears_layout_findings(self):
-        for rule in ("trailing-comma", "keyword-case", "one-equals-one", "bare-join"):
+        for rule in ("trailing-comma", "keyword-case", "where-one-equals-one", "bare-join"):
             with self.subTest(rule=rule):
                 fixed, _ = fix(G + BAD[rule])
                 self.assertNotIn(rule, rules(fixed, "duckdb"))
+
+    def test_where_gets_one_and_per_line(self):
+        fixed, _ = fix(G + "SELECT\n    o.id\nFROM orders AS o\nWHERE o.a = 1 AND o.d BETWEEN 1 AND 5 AND o.b = 2\n")
+        self.assertTrue(fixed.endswith("WHERE 1=1\n    AND o.a = 1\n    AND o.d BETWEEN 1 AND 5\n    AND o.b = 2\n"))
+
+    def test_where_with_or_is_wrapped(self):
+        fixed, _ = fix(G + "SELECT\n    o.id\nFROM orders AS o\nWHERE o.a = 1 OR o.b = 2\n")
+        self.assertTrue(fixed.endswith("WHERE 1=1\n    AND (o.a = 1 OR o.b = 2)\n"))
+
+    def test_closing_paren_lines_up_with_its_opener(self):
+        sql = (G + "SELECT\n    p.id\nFROM products AS p\nWHERE 1=1\n    AND NOT EXISTS (\n        SELECT 1\n"
+               "        FROM order_items AS oi\n        WHERE oi.product_id = p.id\n    )\n")
+        self.assertEqual(rules(sql, "postgres"), set())
+        self.assertEqual(fix(sql)[0], sql)
 
     def test_fix_leaves_results_changing_bugs_for_judgment(self):
         for rule in ("left-join-where", "not-in-subquery", "null-compare"):

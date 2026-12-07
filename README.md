@@ -72,17 +72,18 @@ examples/postgres/before.sql:4  missing-cte-summary  add one or two lines above 
 examples/postgres/before.sql:6  trailing-comma  6 line(s) end with a comma; lead with it instead (', column')  [--fix]
 examples/postgres/before.sql:10  use-distinct-on  keep the rn = 1 row with DISTINCT ON (partition columns) ... ORDER BY instead
 examples/postgres/before.sql:16  null-case  use COALESCE(x, 0)  [--fix]
+examples/postgres/before.sql:18  where-one-equals-one  open WHERE with 1=1 and give each condition its own AND line, so any one can be commented out  [--fix]
 examples/postgres/before.sql:19  union-dedupe  UNION sorts to remove duplicates; use UNION ALL unless that's the point
 examples/postgres/before.sql:20  clause-own-line  start FROM on its own line  [--fix]
 examples/postgres/before.sql:20  one-column-per-line  put SELECT on its own line and each column on its own line  [--fix]
-12 finding(s)
+13 finding(s)
 ```
 **Autofix** (`--fix`) applies the fixes marked `[--fix]`, keeps the original as `before.sql.orig`, then lists
 what's left:
 ```
 python3 scripts/check.py query.sql --dialect postgres --fix
 ```
-The script only autofixes what a pattern can do safely: the house layout (below), leading commas, `JOIN` → `INNER JOIN`, removing `1=1`,
+The script only autofixes what a pattern can do safely: the house layout (below), leading commas, `JOIN` → `INNER JOIN`, `WHERE 1=1` with one `AND` per line,
 `CASE WHEN x IS NULL …` → `coalesce`, and a do-nothing `ORDER BY` inside a CTE. In the skill's autofix mode,
 Claude fixes the rest by reading the query: it swaps in `GROUP BY ALL` once the grouped columns match the
 `SELECT`, drops `DISTINCT` over `GROUP BY`, flips right joins, turns nested subqueries into named CTEs and renames
@@ -95,7 +96,8 @@ Postgres, which has no `QUALIFY`, and `GROUP BY ALL` or `QUALIFY` carried into a
 check reads patterns, not a full parse, so treat its findings as prompts to look, not verdicts.
 
 ## The house layout
-`--fix` formats every query the same way. It only changes case and whitespace, so the results can't change.
+`--fix` formats every query the same way. It only changes case and whitespace, plus a `1=1` that's always true,
+so the results can't change.
 On DuckDB (Postgres would list the grouped columns instead of `GROUP BY ALL`):
 ```sql
 -- one row per region: paid revenue
@@ -120,7 +122,16 @@ GROUP BY ALL
 The query opens with its grain, and every CTE summary has the same shape, `-- one row per <grain>: <why>`, so
 reading down the left edge gives an outline of the whole query, for a person or an AI. Then: UPPERCASE keywords
 and functions, every clause on its own line, one column per line with leading commas, and
-4-space indents (clauses at the block's margin, columns one step in). Strings, `"quoted"` names, table names
+4-space indents (clauses at the block's margin, columns one step in). Every `WHERE` opens with `1=1`, and each
+condition sits on its own `AND` line, so any one can be commented out with `--` without touching the rest:
+```sql
+WHERE 1=1
+    AND o.status = 'paid'
+    -- AND o.region = 'EU'
+    AND o.created_at >= '2026-01-01'
+```
+A `WHERE` built on `OR` gets wrapped whole: `AND (a OR b)`. Subqueries inside a condition (`NOT EXISTS (…)`) are
+left as written, and a closing `)` lines up with the line that opened it. Strings, `"quoted"` names, table names
 and columns stay as written. Running `--fix` twice changes nothing the second time.
 
 ## Four bugs it catches
@@ -142,13 +153,20 @@ left join payments p on p.customer_id = c.customer_id and p.status = 'paid'
 ```
 
 **`NOT IN (subquery)`.** If the subquery returns a single NULL, you get zero rows, because `x NOT IN (…, NULL)`
-is never true. Use `NOT EXISTS`, which ignores NULLs.
+is never true. Use an anti-join: it ignores NULLs, keeps the query flat, and Postgres and DuckDB both plan it as
+an anti join, so it's as fast as `NOT EXISTS`.
 ```sql
 -- wrong: one NULL in blocked.customer_id returns nothing
 where c.customer_id not in (select customer_id from blocked)
 
--- right
-where not exists (select 1 from blocked b where b.customer_id = c.customer_id)
+-- right: keep the customers with no match in blocked
+from customers c
+left join blocked b on b.customer_id = c.customer_id
+where b.customer_id is null
+
+-- right, on DuckDB
+from customers c
+anti join blocked b on b.customer_id = c.customer_id
 ```
 
 **`= NULL` / `<> NULL`.** These are never true, because NULL compared to anything is NULL, not true or false.
@@ -191,7 +209,7 @@ A column counts as a timestamp when its name ends in `_at`, `_ts`, `_time`, `tim
 | check | flags | `--fix` (script) |
 | --- | --- | --- |
 | `left-join-where` | a left-joined table filtered in `WHERE` (turns it into an inner join) | |
-| `not-in-subquery` | `NOT IN (subquery)`; use `NOT EXISTS` | |
+| `not-in-subquery` | `NOT IN (subquery)`; use a `LEFT JOIN … IS NULL` anti-join (`ANTI JOIN` on DuckDB) | |
 | `null-compare` | `= NULL` / `<> NULL`, or a `NULL` inside `NOT IN (…)`, which are never true | |
 | `between-timestamp` | `BETWEEN` on a timestamp column (drops the rest of the last day) | |
 | `timestamp-le-date` | `ts <= '2026-01-31'` or `<= '… 23:59:59'` | |
@@ -204,7 +222,7 @@ A column counts as a timestamp when its name ends in `_at`, `_ts`, `_time`, `tim
 | `right-join` | `RIGHT JOIN`; flip it to a left join | |
 | `comma-join` | `FROM a, b`, a hidden cross join | |
 | `nested-join` | a subquery or parenthesized joins inside `FROM`/`JOIN`; make it a named CTE | |
-| `one-equals-one` | `WHERE 1=1` | ✅ |
+| `where-one-equals-one` | a `WHERE` that doesn't open with `1=1`, or `AND` conditions sharing a line | ✅ |
 | `select-star` | `SELECT *` (or suggests `* EXCLUDE` where the engine has it) | |
 | `unused-cte` | a CTE nothing reads | |
 | `order-by-in-cte` | `ORDER BY` inside a CTE, where it does nothing | ✅ |

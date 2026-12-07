@@ -1,6 +1,6 @@
 ---
 name: bettersql
-description: First-pass formatting and checking for any SQL, AI-written or hand-written. It catches wrong-result bugs (a left join filtered in WHERE, NOT IN with NULLs, = NULL, timestamp range traps), cuts bloat, and applies one house layout (UPPERCASE keywords, one column per line, leading commas, 4-space indents, named and summarized CTEs), using only features the person's own database version supports. Engine-aware for DuckDB and Postgres. Two modes: flag (report only) and autofix. Use when someone says "format this query", "clean up this SQL", "check my SQL", "review this query", "fix this query", "tighten this query", "lint this", "why is this SQL so long", "make this DuckDB-native" or "what's new in my DuckDB / Postgres", or pastes SQL to review.
+description: First-pass formatting and checking for any SQL, AI-written or hand-written. It catches wrong-result bugs (a left join filtered in WHERE, NOT IN with NULLs, = NULL, timestamp range traps), cuts bloat, and applies one house layout (UPPERCASE keywords, one column per line, leading commas, WHERE 1=1 with one AND per line, 4-space indents, named and summarized CTEs), using only features the person's own database version supports. Engine-aware for DuckDB and Postgres. Two modes: flag (report only) and autofix. Use when someone says "format this query", "clean up this SQL", "check my SQL", "review this query", "fix this query", "tighten this query", "lint this", "why is this SQL so long", "make this DuckDB-native" or "what's new in my DuckDB / Postgres", or pastes SQL to review.
 ---
 
 # bettersql
@@ -37,6 +37,8 @@ sometimes flags a line that's right. You read the query and decide; overrule a f
   rest by reading the query:
   - `GROUP BY ALL` once the grouped columns are exactly the non-aggregate `SELECT` columns.
   - Drop `DISTINCT` over `GROUP BY` once every grouped column is selected.
+  - Turn `NOT IN (subquery)` and `NOT EXISTS (…)` into an anti-join: `LEFT JOIN t ON …` plus `AND t.key IS NULL`
+    (`ANTI JOIN t ON …` on DuckDB), with the subquery's own filters moved into the `ON`.
   - Flip `RIGHT JOIN`, turn comma joins into `INNER JOIN … ON`, move nested subqueries into named CTEs, rename
     vague CTEs and aliases.
   - If a condition doesn't hold, leave it and say why. **Say plainly when a fix changes the results**

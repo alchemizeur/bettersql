@@ -1,0 +1,77 @@
+---
+name: bettersql
+description: First-pass formatting and checking for any SQL, AI-written or hand-written. It catches wrong-result bugs (a left join filtered in WHERE, NOT IN with NULLs, = NULL, timestamp range traps), cuts bloat, and applies one house layout (UPPERCASE keywords, one column per line, leading commas, 4-space indents, named and summarized CTEs), using only features the person's own database version supports. Engine-aware for DuckDB and Postgres. Two modes: flag (report only) and autofix. Use when someone says "format this query", "clean up this SQL", "check my SQL", "review this query", "fix this query", "tighten this query", "lint this", "why is this SQL so long", "make this DuckDB-native" or "what's new in my DuckDB / Postgres", or pastes SQL to review.
+---
+
+# bettersql
+
+A first pass on any SQL, AI-written or hand-written, treated the same: cut the bloat, apply the house layout, and
+catch the bugs that quietly return wrong rows, using only what the person's engine supports. The CTE summaries
+matter as much as the layout: they let a person or an AI follow the query without reading every line.
+
+**Needs:** Python 3 (standard library only). `pull` also needs the `duckdb` CLI or `psql`. The scripts live in
+this skill's folder: `${CLAUDE_SKILL_DIR}` in Claude Code; elsewhere, use the folder this file is in.
+
+**Engines:** DuckDB and Postgres. Snowflake is in preview (drafted from the docs, untested on a real account): say
+so, and say what wasn't checked. Anything else: say it isn't supported, write standard SQL, and run the check
+without `--dialect`. Ask which engine if it isn't clear, and never carry syntax from one to another.
+
+## 1. Know the engine
+1. `python3 "${CLAUDE_SKILL_DIR}/scripts/dictionary.py" status --dialect <duckdb|postgres|snowflake> [--version X]`.
+   If it prints a line starting `ASK:`, ask that question word for word.
+2. On a yes: `python3 "${CLAUDE_SKILL_DIR}/scripts/dictionary.py" pull --dialect <duckdb|postgres> [--db name]`.
+   For Snowflake, have them run `SELECT CURRENT_VERSION();` and export `SHOW FUNCTIONS;` as CSV, then run
+   `dictionary.py save file.csv --version X`. Show them what changed.
+3. Use only the `use` list in `account/<engine>.json`, never `not_on_this_version`. With no snapshot, use rows in
+   `references/<engine>.md` whose **since** is at or below their version, and say so.
+
+## 2. Check
+`python3 "${CLAUDE_SKILL_DIR}/scripts/check.py" query.sql --dialect <engine>` reads the same snapshot, so it
+suggests only what the engine has. Every finding explains itself. For a worked before/after pair per engine, see
+`examples/<engine>/`.
+- **Flag mode** (default; always for "review", "check", "what's wrong"): report the findings, most serious
+  first, each with its line and the fix you'd make. Change nothing.
+- **Autofix mode** (only when asked to fix, format, clean up or rewrite): run it with `--fix` first. That applies
+  the layout and the fixes marked `[--fix]`, which can't change results, and saves `query.sql.orig`. Then fix the
+  rest by reading the query:
+  - `GROUP BY ALL` once the grouped columns are exactly the non-aggregate `SELECT` columns.
+  - Drop `DISTINCT` over `GROUP BY` once every grouped column is selected.
+  - Flip `RIGHT JOIN`, turn comma joins into `INNER JOIN … ON`, move nested subqueries into named CTEs, rename
+    vague CTEs and aliases.
+  - If a condition doesn't hold, leave it and say why. **Say plainly when a fix changes the results**
+    (`= NULL` → `IS NULL`, `UNION` → `UNION ALL`, moving a filter into a left join's `ON`).
+  - **Run the check again, and repeat** until the only findings left are ones you're keeping on purpose.
+
+## 3. Confirm before handing back
+A clean check isn't the finish line. Read the query and confirm each of these yourself:
+- **The grain is pinned and written down.** The query opens with `-- one row per <grain>: <what it answers>`,
+  and that grain is what the question needs.
+- **It's the smallest query that answers it.** One CTE per real step, filters applied early, the engine's native
+  construct from the reference file used wherever it fits.
+- **Every CTE name says what one row holds** (`latest_order_per_customer`). A name that passes the check but says
+  little (`orders_v2`) still gets renamed.
+- **Every summary is true and has the same shape**: `-- one row per <grain>: <why>`, one or two lines above the
+  CTE, no padding ("This CTE…", "basically", "in order to"). Read down the left edge, the comments outline the
+  whole query.
+  ```sql
+  -- one row per region: paid revenue for January 2026
+
+  -- one row per customer: their most recent order, for the reorder-gap metric
+  WITH latest_order_per_customer AS (
+  ```
+- **Every computed column has a name** (`SUM(amount) AS revenue`), and nothing is referenced by position
+  (`ORDER BY 1`).
+- **No magic values.** A code like `status_id = 3` gets a short comment saying what it means; if you don't know,
+  ask.
+- **No join multiplies rows.** For each join, confirm the joined side has one row per key at that grain. If it
+  doesn't, fix the join; never cover the duplicates with `DISTINCT`.
+- **Every column is qualified** with its table alias when more than one table is in play.
+- **The time zone is known** before any timestamp is cut into days. If the person hasn't said which zone the
+  business counts days in, ask.
+- **Comments earn their place:** only what a reader couldn't work out from the code, plus the CTE summaries.
+
+## 4. Hand it back
+The SQL, then a few lines at most, and only what the writer needs to act on: any fix that changed the results,
+anything left as is and why, and any question (like the time zone). Don't list the checks you ran, the layout
+changes or the routine fixes; the SQL shows those. If unsure a construct exists, check the engine (step 1) or its
+official docs; never guess at syntax.

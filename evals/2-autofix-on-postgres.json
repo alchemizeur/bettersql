@@ -1,0 +1,12 @@
+{
+  "skills": ["bettersql"],
+  "query": "Clean up this Postgres query for me: evals/files/paid_customers.sql",
+  "files": ["evals/files/paid_customers.sql"],
+  "expected_behavior": [
+    "Runs the check with --fix first, then fixes the rest by judgment, then runs the check again until only deliberate findings remain",
+    "The result opens with a grain line ('-- one row per customer: ...') and follows the house layout: UPPERCASE keywords, one column per line, leading commas, 4-space indents, explicit LEFT JOIN",
+    "Fixes c.email != NULL to IS NOT NULL and moves p.status = 'paid' into the join's ON (or makes it an INNER JOIN on purpose), and says plainly that each changes the results",
+    "Replaces ORDER BY 3 with ORDER BY total, and lists the grouped columns rather than writing GROUP BY ALL",
+    "Hands back the SQL plus a few lines at most, without listing every check or layout change"
+  ]
+}

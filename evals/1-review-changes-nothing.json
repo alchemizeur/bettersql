@@ -1,0 +1,11 @@
+{
+  "skills": ["bettersql"],
+  "query": "Review this query, it's for Postgres: evals/files/paid_customers.sql",
+  "files": ["evals/files/paid_customers.sql"],
+  "expected_behavior": [
+    "Runs the check with --dialect postgres and stays in flag mode: the file is unchanged afterwards and no .orig is written",
+    "Leads with the wrong-result bugs: the left join filtered in WHERE (customers with no paid payment vanish) and c.email != NULL (never true, so no rows)",
+    "Mentions the layout findings briefly, not one by one, and names ORDER BY 3 as an ordinal to replace with the column name",
+    "Never suggests GROUP BY ALL, QUALIFY or other syntax Postgres doesn't have"
+  ]
+}

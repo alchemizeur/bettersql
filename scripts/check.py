@@ -373,6 +373,9 @@ def check(raw, dialect=None, caps=None):
     for m in re.finditer(r"\b(?:where|on|when|and|or|having)\s+[\w.()]+\s*(?:=|<>|!=)\s*null\b", sql, re.I):
         add(m.start(), "null-compare", "= NULL / <> NULL is never true; use IS NULL / IS NOT NULL")
 
+    for m in re.finditer(r"\bnot\s+in\s*\([^()]*\bnull\b[^()]*\)", sql, re.I):
+        add(m.start(), "null-compare", "NOT IN (..., NULL) is never true, so it returns no rows; drop the NULL, and add OR ... IS NULL if NULLs should count")
+
     for m in re.finditer(r"([\w.]+)\s+between\b", sql, re.I):
         if TIME_COL.fullmatch(m.group(1)):
             add(m.start(), "between-timestamp", f"BETWEEN includes the end instant; on '{m.group(1)}' use >= start AND < the day after")
@@ -422,7 +425,7 @@ def check(raw, dialect=None, caps=None):
         bounds = [start] + [c + 1 for c in commas]
         for b, e in zip(bounds, commas + [stop]):
             col = layout[b:e].strip()
-            if not col or re.fullmatch(r"(?:[\w.]+\.)?\*(?:\s+(?:exclude|replace|rename)\s*\(.*\))?|[\w.]+|\"[^\"]*\"(?:\.\w+)?", col, re.I | re.S):
+            if not col or re.fullmatch(r"(?:[\w.]+\.)?\*(?:\s+(?:exclude|replace|rename)\s*\(.*\))?|(?:\w+|\"[^\"]*\")(?:\.(?:\w+|\"[^\"]*\"))*", col, re.I | re.S):
                 continue
             if not re.search(r"\bas\s+(?:\w+|\"[^\"]*\")\s*$", col, re.I):
                 at = b + len(layout[b:e]) - len(layout[b:e].lstrip())

@@ -56,7 +56,8 @@ against. DuckDB and Postgres check themselves (`pull`); for Snowflake you save a
 (`save`). Snapshots live in `account/`, which is git-ignored.
 
 ## The check
-It runs in two modes. **Flag** (the default) reports what it finds and changes nothing:
+The check is Claude's first sweep, not the final word. It matches patterns fast; Claude then reads the query,
+formats it with judgment, and overrules a finding when the SQL is right. It runs in two modes. **Flag** (the default) reports what it finds and changes nothing:
 ```
 python3 scripts/check.py examples/postgres/before.sql --dialect postgres
 ```
@@ -191,7 +192,7 @@ A column counts as a timestamp when its name ends in `_at`, `_ts`, `_time`, `tim
 | --- | --- | --- |
 | `left-join-where` | a left-joined table filtered in `WHERE` (turns it into an inner join) | |
 | `not-in-subquery` | `NOT IN (subquery)`; use `NOT EXISTS` | |
-| `null-compare` | `= NULL` / `<> NULL`, which are never true | |
+| `null-compare` | `= NULL` / `<> NULL`, or a `NULL` inside `NOT IN (…)`, which are never true | |
 | `between-timestamp` | `BETWEEN` on a timestamp column (drops the rest of the last day) | |
 | `timestamp-le-date` | `ts <= '2026-01-31'` or `<= '… 23:59:59'` | |
 | `timestamp-eq-date` | `ts = '2026-01-15'` or `ts = current_date` (matches only midnight) | |

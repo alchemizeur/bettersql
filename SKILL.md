@@ -28,7 +28,8 @@ without `--dialect`. Ask which engine if it isn't clear, and never carry syntax 
 ## 2. Check
 `python3 "${CLAUDE_SKILL_DIR}/scripts/check.py" query.sql --dialect <engine>` reads the same snapshot, so it
 suggests only what the engine has. Every finding explains itself. For a worked before/after pair per engine, see
-`examples/<engine>/`.
+`examples/<engine>/`. The check is a fast first sweep, not the judge: it matches patterns, so it misses things and
+sometimes flags a line that's right. You read the query and decide; overrule a finding when the SQL is correct.
 - **Flag mode** (default; always for "review", "check", "what's wrong"): report the findings, most serious
   first, each with its line and the fix you'd make. Change nothing.
 - **Autofix mode** (only when asked to fix, format, clean up or rewrite): run it with `--fix` first. That applies

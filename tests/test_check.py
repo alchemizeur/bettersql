@@ -51,6 +51,14 @@ class Rules(unittest.TestCase):
                 with self.subTest(rule=rule, dialect=d):
                     self.assertEqual(rules(G + sql, d), set())
 
+    def test_null_in_a_not_in_list(self):
+        sql = G + "SELECT\n    o.id\nFROM orders AS o\nWHERE o.region NOT IN ('test', NULL)\n"
+        self.assertIn("null-compare", rules(sql, "postgres"))
+
+    def test_quoted_columns_are_plain_columns(self):
+        sql = G + 'SELECT\n    o."Select"\n    , o."from date"\nFROM "Orders Table" AS o\n'
+        self.assertEqual(rules(sql, "postgres"), set())
+
     def test_missing_grain(self):
         self.assertIn("missing-grain", rules(BAD["select-star"], "duckdb"))
 

@@ -1,6 +1,6 @@
 ---
 name: bettersql
-description: First-pass formatting and checking for any SQL, AI-written or hand-written. It catches wrong-result bugs (a left join filtered in WHERE, NOT IN with NULLs, = NULL, timestamp range traps), cuts bloat, and applies one house layout (UPPERCASE keywords, one column per line, leading commas, WHERE 1=1 with one AND per line, 4-space indents, named and summarized CTEs), using only features the person's own database version supports. Engine-aware for DuckDB and Postgres. Two modes: flag (report only) and autofix. Use when someone says "format this query", "clean up this SQL", "check my SQL", "review this query", "fix this query", "tighten this query", "lint this", "why is this SQL so long", "make this DuckDB-native" or "what's new in my DuckDB / Postgres", or pastes SQL to review.
+description: First-pass formatting and checking for any SQL, AI-written or hand-written. It catches wrong-result bugs (a left join filtered in WHERE, NOT IN with NULLs, = NULL, timestamp range traps), cuts bloat, and applies one house layout (UPPERCASE keywords, one column per line, leading commas, WHERE 1=1 with one AND per line, clause contents 4 spaces in, named and summarized CTEs), using only features the person's own database version supports. Engine-aware for DuckDB and Postgres. Two modes: flag (report only) and autofix. Use when someone says "format this query", "clean up this SQL", "check my SQL", "review this query", "fix this query", "tighten this query", "lint this", "why is this SQL so long", "make this DuckDB-native" or "what's new in my DuckDB / Postgres", or pastes SQL to review.
 ---
 
 # bettersql
@@ -32,9 +32,11 @@ suggests only what the engine has. Every finding explains itself. For a worked b
 sometimes flags a line that's right. You read the query and decide; overrule a finding when the SQL is correct.
 - **Flag mode** (default; always for "review", "check", "what's wrong"): report the findings, most serious
   first, each with its line and the fix you'd make. Change nothing.
-- **Autofix mode** (only when asked to fix, format, clean up or rewrite): run it with `--fix` first. That applies
-  the layout and the fixes marked `[--fix]`, which can't change results, and saves `query.sql.orig`. Then fix the
-  rest by reading the query:
+- **Autofix mode** (only when asked to fix, format, clean up or rewrite): run it with `--fix` first. The script
+  only moves whitespace, line breaks and commas and changes keyword case, and refuses any step that would change
+  the query's tokens; it saves `query.sql.orig`. Everything else is yours: make the layout edits in
+  `references/layout.md` (`1=1`, dropping `AS`, inline summaries, `INNER JOIN`, `COALESCE`), then fix the rest by
+  reading the query:
   - `GROUP BY ALL` once the grouped columns are exactly the non-aggregate `SELECT` columns.
   - Drop `DISTINCT` over `GROUP BY` once every grouped column is selected.
   - Turn `NOT IN (subquery)` and `NOT EXISTS (…)` into an anti-join: `LEFT JOIN t ON …` plus `AND t.key IS NULL`
@@ -53,16 +55,16 @@ A clean check isn't the finish line. Read the query and confirm each of these yo
   construct from the reference file used wherever it fits.
 - **Every CTE name says what one row holds** (`latest_order_per_customer`). A name that passes the check but says
   little (`orders_v2`) still gets renamed.
-- **Every summary is true and has the same shape**: `-- one row per <grain>: <why>`, one or two lines above the
-  CTE, no padding ("This CTE…", "basically", "in order to"). Read down the left edge, the comments outline the
-  whole query.
+- **Every summary is true and has the same shape**: `-- one row per <grain>: <why>`, right after the CTE's open
+  paren (a second line at most), no padding ("This CTE…", "basically", "in order to"). Read the CTE lines top to
+  bottom and they outline the whole query.
   ```sql
   -- one row per region: paid revenue for January 2026
 
-  -- one row per customer: their most recent order, for the reorder-gap metric
-  WITH latest_order_per_customer AS (
+  WITH
+  latest_order_per_customer AS ( -- one row per customer: their most recent order, for the reorder-gap metric
   ```
-- **Every computed column has a name** (`SUM(amount) AS revenue`), and nothing is referenced by position
+- **Every computed column has a name** (`SUM(amount) revenue`), and nothing is referenced by position
   (`ORDER BY 1`).
 - **No magic values.** A code like `status_id = 3` gets a short comment saying what it means; if you don't know,
   ask.

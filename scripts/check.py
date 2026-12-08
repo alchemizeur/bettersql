@@ -25,7 +25,7 @@ CLAUSE_END = r"\b(?:group\s+by|order\s+by|having|qualify|limit|window|union|exce
 DATE_ONLY = re.compile(r"'\d{4}-\d{2}-\d{2}'")
 END_OF_DAY = re.compile(r"'\d{4}-\d{2}-\d{2}[ T]23:59(:59(\.9+)?)?'")
 TIME_COL = re.compile(r"[\w.]*(?:_at|_ts|_time|timestamp|datetime)\b", re.I)
-FIXABLE = {"indent", "trailing-comma", "bare-join", "where-one-equals-one", "null-case", "order-by-in-cte", "keyword-case", "one-column-per-line", "clause-own-line"}
+FIXABLE = {"indent", "trailing-comma", "keyword-case", "one-column-per-line", "clause-own-line"}
 KW = set("""select from where group by order having qualify limit offset with as on and or not in is null join inner left
 right full outer cross lateral union all distinct case when then else end between like ilike exists asc desc nulls
 first last over partition window filter within cast true false recursive materialized using except intersect values
@@ -161,7 +161,7 @@ def clause_hits(sql):
 
 def select_lists(sql):
     lv = levels(sql)
-    for m in re.finditer(r"\bselect(?:\s+all|\s+distinct(?:\s+on\s*\([^)]*\))?)?\b", sql, re.I):
+    for m in re.finditer(r"\bselect\b(?:\s+all\b|\s+distinct\b(?:\s+on\s*\([^)]*\))?)?", sql, re.I):
         if lv[m.start()] == " ":
             continue
         rest = top_level(sql[m.end():])
@@ -187,6 +187,94 @@ def open_paren(sql, pos):
         if depth == 0:
             return i
     return -1
+
+
+WITH_GAP = re.compile(r"[ \t]*\n(?:[ \t]*--[^\n]*\n)*[ \t]*")
+
+
+def withs(raw):
+    sql = mask(raw)
+    for m in re.finditer(r"\bwith(?:\s+recursive)?(?=\s+\w+\s+as\s*(?:(?:not\s+)?materialized\s*)?\()", sql, re.I):
+        name = re.compile(r"\S").search(sql, m.end()).start()
+        line_start = sql.rfind("\n", 0, m.start()) + 1
+        alone = not sql[line_start:m.start()].strip()
+        yield m, name, line_start, alone and bool(WITH_GAP.fullmatch(raw[m.end():name]))
+
+
+def inline_summary(raw, paren):
+    eol = raw.find("\n", paren)
+    eol = len(raw) if eol == -1 else eol
+    rest = raw[paren + 1:eol].strip()
+    if not rest.startswith("--"):
+        return None
+    got = [rest[2:].strip()]
+    for ln in raw[eol + 1:].split("\n"):
+        if not ln.strip().startswith("--"):
+            break
+        got.append(ln.strip()[2:].strip())
+    return got
+
+
+BODY = re.compile(r"^[ \t]*(select|from|(?:(?:inner|left|right|full|cross|asof|positional|semi|anti|natural)\s+(?:outer\s+)?)?join|where|group\s+by|having|qualify|order\s+by)\b", re.I | re.M)
+SELECT_KW = re.compile(r"select\b(?:\s+all\b|\s+distinct\b(?:\s+on\s*\([^)]*\))?)?", re.I)
+
+
+def clause_bodies(sql):
+    lv = levels(sql)
+    for m in BODY.finditer(lv):
+        kw = m.group(1).lower()
+        end = SELECT_KW.match(sql, m.start(1)).end() if kw == "select" else m.end(1)
+        eol = sql.find("\n", end)
+        line = sql[end:eol if eol != -1 else len(sql)]
+        if not line.strip() or (kw != "select" and re.match(r"\s*(?:all\b|lateral\b|\()", line, re.I)):
+            continue
+        yield m.start(1), end, end + len(line) - len(line.lstrip(" \t")), " ".join(sql[m.start(1):end].split()).upper()
+
+
+def ons(sql):
+    lv = levels(sql)
+    for m in re.finditer(r"(?<!distinct )\bon\b(?!\s*\()", lv, re.I):
+        if lv[lv.rfind("\n", 0, m.start()) + 1:m.start()].strip():
+            yield m
+
+
+def by_lists(sql):
+    lv = levels(sql)
+    for m in re.finditer(r"\b(?:group|order)\s+by\b", lv, re.I):
+        rest = top_level(sql[m.end():])
+        end = re.search(r"\b(?:having|qualify|limit|offset|window|union|except|intersect|order\s+by)\b|\)|;", rest, re.I)
+        seg = rest[:end.start() if end else len(rest)]
+        for c in re.finditer(r",", seg):
+            at = m.end() + c.start()
+            if sql[sql.rfind("\n", 0, at) + 1:at].strip() and sql[at + 1:sql.find("\n", at) if sql.find("\n", at) != -1 else len(sql)].strip():
+                yield m, at
+
+
+def on_segments(sql):
+    lv = levels(sql)
+    for m in re.finditer(r"(?<!distinct )\bon\b(?!\s*\()", lv, re.I):
+        rest = top_level(sql[m.end():])
+        end = re.search(r"\b(?:(?:inner|left|right|full|cross|asof|positional|semi|anti|natural)\s+)?(?:outer\s+)?join\b|\b(?:where|group\s+by|having|qualify|window|order\s+by|limit|union|except|intersect)\b|\)|;", rest, re.I)
+        stop = m.end() + (end.start() if end else len(rest))
+        while stop > m.end() and sql[stop - 1] in " \t\n":
+            stop -= 1
+        yield m.start(), m.end(), stop
+
+
+def needs_as(alias):
+    return alias.strip('"').lower() in KW | {"year", "month", "day", "hour", "minute", "second"} if not alias.startswith('"') else False
+
+
+def alias_as(raw):
+    sql = mask(raw)
+    for m in re.finditer(r"(?<!distinct )\b(?:from|join)\s+(?:\w+|\"[^\"]*\")(?:\.(?:\w+|\"[^\"]*\"))*(\s+as\s+)(\w+)", sql, re.I):
+        if not needs_as(m.group(2)):
+            yield m.start(1), m.end(1)
+    for _, start, stop, commas, _ in select_lists(sql):
+        for b, e in zip([start] + [c + 1 for c in commas], commas + [stop]):
+            a = re.search(r"\s+(as)\s+(\w+|\"[^\"]*\")\s*$", sql[b:e], re.I)
+            if a and top_level(sql[b:e])[a.start(1)] != " " and not needs_as(raw[b + a.start(2):b + a.end(2)]):
+                yield b + a.start(), b + a.start(2)
 
 
 def wheres(sql):
@@ -215,7 +303,6 @@ def and_breaks(sql, start, stop):
 def indents(raw):
     sql = mask(raw)
     lv = levels(sql)
-    bodies = [(paren, close_paren(sql, paren)) for _, _, _, paren in ctes(sql, sql)]
     out, delta, pos, wants = [], 0, 0, {}
     for i, line in enumerate(raw.split("\n")):
         start, pos = pos, pos + len(line) + 1
@@ -225,7 +312,7 @@ def indents(raw):
             continue
         lead = len(code) - len(code.lstrip())
         at = start + lead
-        base = 4 * sum(1 for o, c in bodies if o < at < c)
+        base = 0
         word = code.lstrip()
         if word.startswith(")"):
             o = open_paren(sql, at)
@@ -279,9 +366,9 @@ def trailing_commas(sql):
     offset = 0
     for i, ln in enumerate(lines):
         body = ln.rstrip()
-        if body.endswith(",") and not re.fullmatch(r"\s*\)\s*,", body):
+        if body.endswith(","):
             nxt = next((l for l in lines[i + 1:] if l.strip()), "")
-            if not re.match(r"\s*\w+\s+as\s*(?:(?:not\s+)?materialized\s*)?\(", nxt, re.I):
+            if re.match(r"\s*\w+\s+as\s*(?:(?:not\s+)?materialized\s*)?\(", nxt, re.I) or not re.fullmatch(r"\s*\)\s*,", body):
                 hits.append(offset + len(body) - 1)
         offset += len(ln) + 1
     return hits
@@ -322,24 +409,28 @@ def check(raw, dialect=None, caps=None):
 
     grain = grain_block(raw, sql)
     if grain is not None and not any(re.match(r"one row per\b", ln, re.I) for ln in grain):
-        found.append((1, "missing-grain", "start the query with its grain: '-- one row per <grain>: <what it answers>' (above the first CTE's summary, with a blank line between)"))
+        found.append((1, "missing-grain", "start the query with its grain: '-- one row per <grain>: <what it answers>' (at the very top, with a blank line after it)"))
 
     for m in re.finditer(r"\b(?:order|group)\s+by\s+\d+(?:\s*,\s*\d+)*\b", sql, re.I):
         add(m.start(), "ordinal", "name the columns instead of numbering them")
 
-    for name, pos, notes, _ in ctes(raw, sql):
+    for name, pos, notes, paren in ctes(raw, sql):
         if len(re.findall(rf"\b{name}\b", sql, re.I)) < 2:
             add(pos, "unused-cte", f"CTE '{name}' is never used")
         if VAGUE.fullmatch(name):
             add(pos, "vague-cte-name", f"'{name}' says nothing about what it holds; name it for one row (e.g. latest_order_per_customer)")
+        inline = inline_summary(raw, paren)
+        if inline is None and notes:
+            add(pos, "summary-place", f"move the summary above '{name}' onto its line, right after the open paren: {name} AS ( -- one row per ...")
+        notes = inline or notes
         if not notes:
-            add(pos, "missing-cte-summary", f"add one or two lines above '{name}': what one row is, and what it adds or filters")
+            add(pos, "missing-cte-summary", f"add a summary right after '{name} AS (': -- one row per <grain>: <why>")
         elif len(notes) > 2:
-            add(pos, "long-cte-summary", f"the summary above '{name}' is {len(notes)} lines; keep it to two")
+            add(pos, "long-cte-summary", f"the summary for '{name}' is {len(notes)} lines; keep it to two")
         if notes and not re.match(r"one row per\b", notes[0], re.I):
-            add(pos, "summary-shape", f"start the summary above '{name}' with 'one row per <grain>: <why>'")
+            add(pos, "summary-shape", f"start the summary for '{name}' with 'one row per <grain>: <why>'")
         for word in sorted({w.group().lower() for n in notes for w in PADDING.finditer(n)}):
-            add(pos, "padding", f"cut '{word}' from the summary above '{name}'")
+            add(pos, "padding", f"cut '{word}' from the summary for '{name}'")
 
     for name, pos, _ in order_in_ctes(sql):
         add(pos, "order-by-in-cte", f"ORDER BY inside '{name}' does nothing; sort only the final result")
@@ -386,9 +477,23 @@ def check(raw, dialect=None, caps=None):
         elif prev not in JOIN_KINDS:
             add(m.start(), "bare-join", "say which join: INNER JOIN or LEFT JOIN")
 
-    for m in re.finditer(r"\bfrom\s+[\w.]+(?:\s+(?:as\s+)?(?!(?:%s)\b)\w+)?\s*,\s*[\w.]+" % "|".join(KEYWORDS), sql, re.I):
+    for m in re.finditer(r"(?<!distinct )\bfrom\s+[\w.]+(?:\s+(?:as\s+)?(?!(?:%s)\b)\w+)?\s*,\s*[\w.]+" % "|".join(KEYWORDS), sql, re.I):
         add(m.start(), "comma-join", "comma join is a hidden CROSS JOIN; write INNER JOIN … ON, or CROSS JOIN if that's the point")
 
+    for m, _, _, ok in withs(raw):
+        if not ok:
+            add(m.start(), "clause-own-line", "put WITH on its own line, with the first CTE on the next line")
+    for at, _, _, kw in clause_bodies(mask(raw)):
+        add(at, "clause-own-line", f"put what follows {kw} on the next line, one step in")
+    for m in ons(mask(raw)):
+        add(m.start(), "clause-own-line", "start ON on its own line, one step in")
+    for m, at in by_lists(mask(raw)):
+        add(at, "one-column-per-line", f"one item per line after {' '.join(m.group().split()).upper()}, with leading commas")
+    for _, end, stop in on_segments(mask(raw)):
+        for b in and_breaks(mask(raw), end, stop):
+            add(b, "clause-own-line", "start AND on its own line")
+    for at, _ in alias_as(raw):
+        add(at, "alias-as", "drop AS before the alias (orders o, SUM(x) revenue); keep it only when the alias is a keyword like year or order")
     for start, end, stop in wheres(mask(raw)):
         if not re.match(r"\s*1\s*=\s*1\b", sql[end:stop]):
             add(start, "where-one-equals-one", "open WHERE with 1=1 and give each condition its own AND line, so any one can be commented out")
@@ -468,13 +573,10 @@ def check(raw, dialect=None, caps=None):
             col = layout[b:e].strip()
             if not col or re.fullmatch(r"(?:[\w.]+\.)?\*(?:\s+(?:exclude|replace|rename)\s*\(.*\))?|(?:\w+|\"[^\"]*\")(?:\.(?:\w+|\"[^\"]*\"))*", col, re.I | re.S):
                 continue
-            if not re.search(r"\bas\s+(?:\w+|\"[^\"]*\")\s*$", col, re.I):
+            implicit = re.search(r"[)\w'\"]\s+(\w+|\"[^\"]*\")\s*$", col)
+            if not re.search(r"\bas\s+(?:\w+|\"[^\"]*\")\s*$", col, re.I) and not (implicit and implicit.group(1).lower() not in KW):
                 at = b + len(layout[b:e]) - len(layout[b:e].lstrip())
-                implicit = re.search(r"[)\w'\"]\s+(\w+)\s*$", col)
-                if implicit and implicit.group(1).lower() not in KW:
-                    add(at, "unnamed-expression", f"write AS before the alias: ... AS {implicit.group(1)}")
-                else:
-                    add(at, "unnamed-expression", f"name this column: {' '.join(col.split())[:40]} AS <name>")
+                add(at, "unnamed-expression", f"name this column: {' '.join(col.split())[:40]} <name>")
         if not commas:
             continue
         mid = [c for c in commas if layout[layout.rfind("\n", 0, c) + 1:c].strip() and layout[c + 1:layout.find("\n", c) if layout.find("\n", c) != -1 else stop].strip()]
@@ -496,32 +598,34 @@ def check(raw, dialect=None, caps=None):
     return sorted(set(found))
 
 
+TOKEN = re.compile(r"--[^\n]*|/\*.*?\*/|'(?:[^']|'')*'|\"(?:[^\"]|\"\")*\"|\d+(?:\.\d+)?|\w+|::|<=|>=|<>|!=|\|\||->>|->|=>|\S", re.S)
+
+
+def tokens(sql):
+    out = []
+    for t in TOKEN.findall(sql):
+        if t.startswith("--") or t.startswith("/*"):
+            continue
+        out.append(t if t[0] in "'\"" else t.lower())
+    return out
+
+
 def fix(raw):
     applied = []
 
-    def edit(raw, spans, label):
-        for start, end, new in sorted(spans, reverse=True):
-            raw = raw[:start] + new + raw[end:]
-        if spans:
-            applied.append(f"{label}: {len(spans)}")
-        return raw
+    def keep(old, new, label, n):
+        if tokens(new) != tokens(old):
+            applied.append(f"refused: {label} (it would have changed the query, not just its layout)")
+            return old
+        if n:
+            applied.append(f"{label}: {n}")
+        return new
 
-    sql = strip(raw)
-    spans = [(m.start(), m.end(), "inner join") for m, prev in joins(sql) if prev not in JOIN_KINDS | {"right"}]
-    raw = edit(raw, spans, "JOIN → INNER JOIN")
-
-    sql = strip(raw)
-    spans = [(m.start(), m.end(), f"coalesce({raw[m.start(1):m.end(1)]}, {raw[m.start(2):m.end(2)]})")
-             for m in re.finditer(r"\bcase\s+when\s+([\w.]+)\s+is\s+null\s+then\s+([\w.']+|\d+(?:\.\d+)?)\s+else\s+\1\s+end\b", sql, re.I)]
-    raw = edit(raw, spans, "CASE → coalesce")
-
-    sql = strip(raw)
-    spans = []
-    for _, start, end in order_in_ctes(sql):
-        while start > 0 and raw[start - 1] in " \t\n":
-            start -= 1
-        spans.append((start, end, ""))
-    raw = edit(raw, spans, "ORDER BY removed from CTEs")
+    def edit(raw, spans, label, n=None):
+        new = raw
+        for start, end, text in sorted(spans, reverse=True):
+            new = new[:start] + text + new[end:]
+        return keep(raw, new, label, len(spans) if n is None else n) if spans else raw
 
     sql = mask(raw)
     spans = []
@@ -531,6 +635,21 @@ def fix(raw):
             start -= 1
         spans.append((start, pos, "\n" + base))
     raw = edit(raw, spans, "clauses moved to their own lines")
+
+    spans = []
+    for m, name, line_start, ok in withs(raw):
+        if ok or raw[line_start:m.start()].strip():
+            continue
+        ind = raw[line_start:m.start()]
+        above = raw[:line_start].split("\n")[:-1]
+        notes = []
+        while above and above[-1].strip().startswith("--"):
+            notes.insert(0, above.pop().strip())
+        start = len("\n".join(above)) + (1 if above else 0) if notes else line_start
+        notes += [ln.strip() for ln in raw[m.end():name].split("\n") if ln.strip().startswith("--")]
+        word = " ".join(raw[m.start():m.end()].split()).upper()
+        spans.append((start, name, ind + word + "\n" + "".join(ind + n + "\n" for n in notes) + ind))
+    raw = edit(raw, spans, "WITH on its own line")
 
     sql = mask(raw)
     spans = []
@@ -545,15 +664,44 @@ def fix(raw):
             while raw[ws - 1] in " \t":
                 ws -= 1
             breaks.append((ws, b, "\n" + ind))
-        if re.match(r"1\s*=\s*1\b", sql[cond:stop]):
-            spans += breaks
-        elif re.search(r"\bor\b", top_level(sql[cond:stop]), re.I):
-            if "--" not in raw[end:stop] and "/*" not in raw[end:stop]:
-                spans.append((end, stop, " 1=1\n" + ind + "AND (" + raw[cond:stop] + ")"))
-        else:
-            spans.append((end, cond, " 1=1\n" + ind + "AND "))
-            spans += breaks
-    raw = edit(raw, spans, "WHERE 1=1 with one AND per line")
+        spans += breaks
+    raw = edit(raw, spans, "one AND per line in WHERE")
+
+    sql = mask(raw)
+    spans = []
+    for at, end, content, _ in clause_bodies(sql):
+        spans.append((end, content, "\n" + indent_of(sql, at) + "    "))
+    for m in ons(sql):
+        ws = m.start()
+        while raw[ws - 1] in " \t":
+            ws -= 1
+        ls = sql.rfind("\n", 0, m.start()) + 1
+        spans.append((ws, m.start(), "\n" + indent_of(sql, ls) + ("" if re.match(r"\s*(?:\w+\s+)*join\b", sql[ls:], re.I) is None else "    ")))
+    raw = edit(raw, spans, "clause contents on the next line")
+
+    sql = mask(raw)
+    spans = []
+    for start, end, stop in on_segments(sql):
+        ind = indent_of(sql, start)
+        for b in and_breaks(sql, end, stop):
+            ws = b
+            while raw[ws - 1] in " \t":
+                ws -= 1
+            spans.append((ws, b, "\n" + ind))
+    raw = edit(raw, spans, "one AND per line in ON")
+
+    sql = mask(raw)
+    spans = []
+    for m, at in by_lists(sql):
+        ind = indent_of(sql, m.start()) + "    "
+        e = at + 1
+        while e < len(raw) and raw[e] in " \t":
+            e += 1
+        s0 = at
+        while raw[s0 - 1] in " \t":
+            s0 -= 1
+        spans.append((s0, e, "\n" + ind + ", "))
+    raw = edit(raw, spans, "one GROUP BY / ORDER BY item per line")
 
     sql = mask(raw)
     spans = []
@@ -592,7 +740,7 @@ def fix(raw):
                     spans.append((nxt + indent, nxt + indent, ", "))
                     break
             spans.append((pos, pos + 1, ""))
-        raw = edit(raw, spans, "commas moved to the front")
+        raw = edit(raw, spans, "commas moved to the front", len(hits))
         raw = re.sub(r"[ \t]+\n", "\n", raw)
 
     sql = mask(raw)
@@ -606,8 +754,7 @@ def fix(raw):
             line = " " * want + line.lstrip()
         lines.append(line)
     if moved:
-        raw = "\n".join(lines)
-        applied.append(f"re-indented: {moved}")
+        raw = keep(raw, "\n".join(lines), "re-indented", moved)
     return raw, applied
 
 
@@ -631,6 +778,9 @@ def main():
     caps, source = capabilities(dialect)
     if do_fix:
         fixed, applied = fix(raw)
+        for r in [a for a in applied if a.startswith("refused")]:
+            print(f"BUG in check.py, {r}; skipped that step. Please report it.", file=sys.stderr)
+        applied = [a for a in applied if not a.startswith("refused")]
         if path and applied:
             pathlib.Path(path + ".orig").write_text(raw)
             pathlib.Path(path).write_text(fixed)

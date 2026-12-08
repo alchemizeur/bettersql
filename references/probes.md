@@ -60,6 +60,10 @@ running using `EXPLAIN` (it uses a little cloud-services credit). Not yet tested
 | star_exclude | `EXPLAIN SELECT * EXCLUDE (b) FROM (SELECT 1 AS a, 2 AS b);` |
 | union_by_name | `EXPLAIN SELECT 1 AS a UNION ALL BY NAME SELECT 2 AS a;` |
 | asof_join | `EXPLAIN SELECT * FROM (SELECT 1 AS id, CURRENT_TIMESTAMP() AS t) l ASOF JOIN (SELECT 1 AS id, CURRENT_TIMESTAMP() AS t) r MATCH_CONDITION (l.t >= r.t) ON l.id = r.id;` |
+| grouping_sets | `EXPLAIN SELECT a, COUNT(*) AS n FROM (SELECT 1 AS a) GROUP BY ROLLUP (a);` |
+| pivot | `EXPLAIN SELECT * FROM (SELECT 'x' AS k, 1 AS v) PIVOT (SUM(v) FOR k IN ('x'));` |
+| unpivot | `EXPLAIN SELECT * FROM (SELECT 1 AS a, 2 AS b) UNPIVOT (v FOR k IN (a, b));` |
+| match_recognize | `EXPLAIN SELECT * FROM (SELECT 1 AS id, 1 AS t) MATCH_RECOGNIZE (PARTITION BY id ORDER BY t MEASURES MATCH_NUMBER() AS m ONE ROW PER MATCH PATTERN (a+) DEFINE a AS TRUE);` |
 | flow | `SELECT 1 AS a ->> SELECT a FROM $1;` (the docs don't cover `->>` under `EXPLAIN`, so run it directly) |
 
 Sources: [DuckDB 2.0 docs](https://duckdb.org/docs/2.0/) · [Postgres 19 docs](https://www.postgresql.org/docs/19/) ·

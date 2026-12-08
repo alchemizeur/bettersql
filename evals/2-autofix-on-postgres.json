@@ -4,6 +4,7 @@
   "files": ["evals/files/paid_customers.sql"],
   "expected_behavior": [
     "Runs the check with --fix first, then fixes the rest by judgment, then runs the check again until only deliberate findings remain",
+    "Makes the layout edits the script only flags (WHERE 1=1, AS dropped before aliases, summaries after the open paren, INNER JOIN, COALESCE) by hand, following references/layout.md",
     "The result opens with a grain line ('-- one row per customer: ...') and follows the house layout: UPPERCASE keywords, one column per line, leading commas, 4-space indents, explicit LEFT JOIN",
     "Fixes c.email != NULL to IS NOT NULL and moves p.status = 'paid' into the join's ON (or makes it an INNER JOIN on purpose), and says plainly that each changes the results",
     "Replaces ORDER BY 3 with ORDER BY total, and lists the grouped columns rather than writing GROUP BY ALL",

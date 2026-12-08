@@ -7,6 +7,18 @@ your own database version supports.
 Every CTE also gets a short summary of what one row holds and why the step is there, so whoever reads the query
 next, a person or an AI, can follow it without working through every line.
 
+**In short: same answer, cleaner query, bugs named.** You get back the query laid out one house way (the script
+proves its part changed no tokens), the bugs that would return wrong rows (named, never slipped in as fixes), and a
+grain line plus a summary on every CTE, so the CTE lines read as an outline of the whole query.
+
+Ask it things like:
+- "check my SQL" or "review this query": the findings, worst first, with nothing changed
+- "clean up this query", "format this" or "fix this query": the rewritten query, plus a few lines on anything that
+  changed the results
+- "make this DuckDB-native": the engine's own constructs swapped in, like `QUALIFY` or `GROUP BY ALL`
+- "what's new in my Postgres": what your version can use
+- "why is this SQL so long": where the bloat is
+
 ## Dialects
 | dialect | status |
 | --- | --- |
@@ -23,6 +35,7 @@ writes the smallest query that answers the question, and runs a rule-based check
 ## What's in it
 - `SKILL.md`: the workflow and rules Claude follows
 - `references/duckdb.md`, `references/postgres.md`, `references/snowflake.md`: constructs to prefer, the pattern each replaces, the version it arrived in, and what proves your engine has it (`needs`), each checked against the official docs with a date
+- `references/layout.md`: the house layout, split into what `--fix` does and what Claude edits
 - `references/probes.md`: tiny queries that check clauses like `QUALIFY` or `DISTINCT ON`, which function lists don't include
 - `scripts/dictionary.py`: checks *your* engine (version, functions, probes) and writes what you can use to `account/<engine>.json`
 - `scripts/check.py`: the check, deterministic and Python standard library only
@@ -63,32 +76,44 @@ python3 scripts/check.py examples/postgres/before.sql --dialect postgres
 ```
 ```
 checking against postgres 15.2 (from account/postgres.json, pulled 2026-12-07)
+examples/postgres/before.sql:1  clause-own-line  put WITH on its own line, with the first CTE on the next line  [--fix]
 examples/postgres/before.sql:1  keyword-case  29 keyword(s) or function name(s) aren't UPPERCASE  [--fix]
-examples/postgres/before.sql:1  missing-cte-summary  add one or two lines above 'orders_raw': what one row is, and what it adds or filters
-examples/postgres/before.sql:1  missing-grain  start the query with its grain: '-- one row per <grain>: <what it answers>' (above the first CTE's summary, with a blank line between)
+examples/postgres/before.sql:1  missing-cte-summary  add a summary right after 'orders_raw AS (': -- one row per <grain>: <why>
+examples/postgres/before.sql:1  missing-grain  start the query with its grain: '-- one row per <grain>: <what it answers>' (at the very top, with a blank line after it)
+examples/postgres/before.sql:2  clause-own-line  put what follows SELECT on the next line, one step in  [--fix]
 examples/postgres/before.sql:2  clause-own-line  start FROM on its own line  [--fix]
+examples/postgres/before.sql:2  indent  8 line(s) are off the 4-space layout (clauses at the margin, columns one step in)  [--fix]
 examples/postgres/before.sql:2  select-star  name the columns
-examples/postgres/before.sql:4  missing-cte-summary  add one or two lines above 'ranked': what one row is, and what it adds or filters
-examples/postgres/before.sql:6  trailing-comma  6 line(s) end with a comma; lead with it instead (', column')  [--fix]
+examples/postgres/before.sql:3  trailing-comma  7 line(s) end with a comma; lead with it instead (', column')  [--fix]
+examples/postgres/before.sql:4  missing-cte-summary  add a summary right after 'ranked AS (': -- one row per <grain>: <why>
+examples/postgres/before.sql:10  alias-as  drop AS before the alias (orders o, SUM(x) revenue); keep it only when the alias is a keyword like year or order
 examples/postgres/before.sql:10  use-distinct-on  keep the rn = 1 row with DISTINCT ON (partition columns) ... ORDER BY instead
-examples/postgres/before.sql:16  null-case  use COALESCE(x, 0)  [--fix]
-examples/postgres/before.sql:18  where-one-equals-one  open WHERE with 1=1 and give each condition its own AND line, so any one can be commented out  [--fix]
+examples/postgres/before.sql:11  clause-own-line  put what follows FROM on the next line, one step in  [--fix]
+examples/postgres/before.sql:16  alias-as  drop AS before the alias (orders o, SUM(x) revenue); keep it only when the alias is a keyword like year or order
+examples/postgres/before.sql:16  null-case  use COALESCE(x, 0)
+examples/postgres/before.sql:17  clause-own-line  put what follows FROM on the next line, one step in  [--fix]
+examples/postgres/before.sql:18  clause-own-line  put what follows WHERE on the next line, one step in  [--fix]
+examples/postgres/before.sql:18  where-one-equals-one  open WHERE with 1=1 and give each condition its own AND line, so any one can be commented out
 examples/postgres/before.sql:19  union-dedupe  UNION sorts to remove duplicates; use UNION ALL unless that's the point
+examples/postgres/before.sql:20  clause-own-line  put what follows SELECT on the next line, one step in  [--fix]
 examples/postgres/before.sql:20  clause-own-line  start FROM on its own line  [--fix]
 examples/postgres/before.sql:20  one-column-per-line  put SELECT on its own line and each column on its own line  [--fix]
-13 finding(s)
+22 finding(s)
 ```
 **Autofix** (`--fix`) applies the fixes marked `[--fix]`, keeps the original as `before.sql.orig`, then lists
 what's left:
 ```
 python3 scripts/check.py query.sql --dialect postgres --fix
 ```
-The script only autofixes what a pattern can do safely: the house layout (below), leading commas, `JOIN` → `INNER JOIN`, `WHERE 1=1` with one `AND` per line,
-`CASE WHEN x IS NULL …` → `coalesce`, and a do-nothing `ORDER BY` inside a CTE. In the skill's autofix mode,
-Claude fixes the rest by reading the query: it swaps in `GROUP BY ALL` once the grouped columns match the
-`SELECT`, drops `DISTINCT` over `GROUP BY`, flips right joins, turns nested subqueries into named CTEs and renames
-vague ones. It also says plainly which fixes change the results (`= NULL` → `IS NULL`, `UNION` → `UNION ALL`,
-moving a filter into a left join's `ON`).
+The script only changes layout: whitespace, line breaks, comma placement and keyword case. Before it keeps any
+step, it splits the query into tokens (words, names, numbers, strings and symbols, ignoring whitespace, comments and
+keyword case) and checks they're identical to the original's. A step that would change them is refused and
+reported as a bug, so `--fix` can't change what a query means. Everything else it only flags, and in the skill's
+autofix mode Claude makes those edits by reading the query: dropping `AS`, opening `WHERE` with `1=1`, moving CTE
+summaries next to the open paren, `JOIN` → `INNER JOIN`, `CASE WHEN x IS NULL …` → `COALESCE`, `GROUP BY ALL`,
+anti-joins, flipping right joins, turning nested subqueries into named CTEs and renaming vague ones. Claude checks
+its own edits by results, not tokens, and says plainly which fixes change them (`= NULL` → `IS NULL`, `UNION` →
+`UNION ALL`, moving a filter into a left join's `ON`).
 
 The checks know your engine: the same ranked subquery gets "use QUALIFY" on DuckDB and "use DISTINCT ON" on
 Postgres, which has no `QUALIFY`, and `GROUP BY ALL` or `QUALIFY` carried into a Postgres query comes back as
@@ -96,43 +121,56 @@ Postgres, which has no `QUALIFY`, and `GROUP BY ALL` or `QUALIFY` carried into a
 check reads patterns, not a full parse, so treat its findings as prompts to look, not verdicts.
 
 ## The house layout
-`--fix` formats every query the same way. It only changes case and whitespace, plus a `1=1` that's always true,
-so the results can't change.
-On DuckDB (Postgres would list the grouped columns instead of `GROUP BY ALL`):
+Every query comes out the same way. `--fix` does the layout part; Claude does the rest (the `1=1`, dropping `AS`,
+placing summaries), following `references/layout.md`. On DuckDB (Postgres would
+list the grouped columns instead of `GROUP BY ALL`):
 ```sql
 -- one row per region: paid revenue
 
--- one row per customer: lifetime paid revenue
-WITH revenue_per_customer AS (
-    SELECT
-        c.customer_id
-        , c.region
-        , SUM(p.amount) AS revenue
-    FROM customers c
-    LEFT JOIN payments p ON p.customer_id = c.customer_id
-        AND p.status = 'paid'
-    GROUP BY ALL
+WITH
+revenue_per_customer AS ( -- one row per customer: lifetime paid revenue
+SELECT
+    c.customer_id
+    , c.region
+    , SUM(p.amount) revenue
+FROM
+    customers c
+LEFT JOIN
+    payments p
+    ON p.customer_id = c.customer_id
+    AND p.status = 'paid'
+WHERE
+    1=1
+    AND c.region IS NOT NULL
+    -- AND c.region <> 'test'
+GROUP BY ALL
 )
 SELECT
     region
-    , SUM(revenue) AS revenue
-FROM revenue_per_customer
+    , SUM(revenue) revenue
+FROM
+    revenue_per_customer
 GROUP BY ALL
+ORDER BY
+    revenue DESC
+    , region
 ```
-The query opens with its grain, and every CTE summary has the same shape, `-- one row per <grain>: <why>`, so
-reading down the left edge gives an outline of the whole query, for a person or an AI. Then: UPPERCASE keywords
-and functions, every clause on its own line, one column per line with leading commas, and
-4-space indents (clauses at the block's margin, columns one step in). Every `WHERE` opens with `1=1`, and each
-condition sits on its own `AND` line, so any one can be commented out with `--` without touching the rest:
-```sql
-WHERE 1=1
-    AND o.status = 'paid'
-    -- AND o.region = 'EU'
-    AND o.created_at >= '2026-01-01'
-```
-A `WHERE` built on `OR` gets wrapped whole: `AND (a OR b)`. Subqueries inside a condition (`NOT EXISTS (…)`) are
-left as written, and a closing `)` lines up with the line that opened it. Strings, `"quoted"` names, table names
-and columns stay as written. Running `--fix` twice changes nothing the second time.
+- **The grain comes first:** `-- one row per <grain>: <what it answers>`, then a blank line.
+- **`WITH` stands alone**, and each CTE starts at the margin with its summary right after the open paren:
+  `name AS ( -- one row per <grain>: <why>`. Later CTEs lead with a comma: `)` then `, next_cte AS (`. Read the CTE
+  lines top to bottom and you have an outline of the query, for a person or an AI.
+- **CTE bodies sit flush** at the margin, like the final `SELECT`.
+- **Every clause keyword gets its own line** (`SELECT`, `FROM`, each join, `WHERE`, `GROUP BY`, `ORDER BY`), and
+  what it holds goes one step (4 spaces) in underneath: one column or item per line, with leading commas, and `ON`
+  on its own line under the joined table. `GROUP BY ALL` and `LIMIT 10` stay on one line.
+- **`WHERE` then `1=1`**, and every condition on its own `AND` line (`ON` too), so any one can be commented out
+  with `--` without touching the rest. A `WHERE` built on `OR` gets wrapped whole: `AND (a OR b)`.
+- **No `AS` before aliases:** `customers c`, `SUM(p.amount) revenue`. It stays only where SQL needs it: `name AS (`
+  for a CTE, `CAST(x AS INT)`, and an alias that's a keyword (`EXTRACT(YEAR FROM ts) AS year`), since bare
+  `year`, `day` or `order` is a syntax error on both Postgres and DuckDB.
+- **UPPERCASE keywords and functions.** Strings, `"quoted"` names, tables and columns stay as written.
+- Subqueries inside a condition (`NOT EXISTS (…)`) are left as written, and a closing `)` lines up with the line
+  that opened it. Running `--fix` twice changes nothing the second time.
 
 ## Four bugs it catches
 These don't just make SQL longer. They return the wrong rows, and nothing errors.
@@ -206,7 +244,7 @@ A column counts as a timestamp when its name ends in `_at`, `_ts`, `_time`, `tim
 `order_date <= '2026-01-31'` (a real date) isn't flagged.
 
 ## All the checks
-| check | flags | `--fix` (script) |
+| check | flags | `--fix` (script; the rest Claude edits) |
 | --- | --- | --- |
 | `left-join-where` | a left-joined table filtered in `WHERE` (turns it into an inner join) | |
 | `not-in-subquery` | `NOT IN (subquery)`; use a `LEFT JOIN … IS NULL` anti-join (`ANTI JOIN` on DuckDB) | |
@@ -218,24 +256,25 @@ A column counts as a timestamp when its name ends in `_at`, `_ts`, `_time`, `tim
 | `day-bucket-no-tz` | a timestamp cut to days with no time zone named | |
 | `relative-date` | `now()`, `current_date` and friends, which change the answer daily | |
 | `not-on-engine` | `QUALIFY`, `GROUP BY ALL` or `* EXCLUDE` on an engine that doesn't have them | |
-| `bare-join` | `JOIN` without saying `INNER` or `LEFT` | ✅ |
+| `bare-join` | `JOIN` without saying `INNER` or `LEFT` | |
 | `right-join` | `RIGHT JOIN`; flip it to a left join | |
 | `comma-join` | `FROM a, b`, a hidden cross join | |
 | `nested-join` | a subquery or parenthesized joins inside `FROM`/`JOIN`; make it a named CTE | |
-| `where-one-equals-one` | a `WHERE` that doesn't open with `1=1`, or `AND` conditions sharing a line | ✅ |
+| `where-one-equals-one` | a `WHERE` that doesn't open with `1=1`, or `AND` conditions sharing a line | |
 | `select-star` | `SELECT *` (or suggests `* EXCLUDE` where the engine has it) | |
 | `unused-cte` | a CTE nothing reads | |
-| `order-by-in-cte` | `ORDER BY` inside a CTE, where it does nothing | ✅ |
+| `order-by-in-cte` | `ORDER BY` inside a CTE, where it does nothing | |
 | `distinct-group-by` | `DISTINCT` on top of `GROUP BY` | |
 | `use-qualify` / `use-distinct-on` | `row_number()` + `WHERE rn = 1` | |
 | `union-dedupe` | `UNION` where `UNION ALL` was likely meant | |
-| `null-case` | `CASE WHEN x IS NULL THEN 0 ELSE x END` | ✅ |
+| `null-case` | `CASE WHEN x IS NULL THEN 0 ELSE x END` | |
 | `group-by-all` / `group-by-key` | any hand-written `GROUP BY` list where the engine has `GROUP BY ALL`; on Postgres, a long list that could group by the primary key | |
 | `function-on-filter` | Postgres: a function on a filtered column, which skips the index | |
 | `old-lambda` | DuckDB: the removed `x -> …` lambda syntax | |
 | `vague-cte-name` | CTE names like `cte_1`, `t2`, `tmp`, `final` | |
 | `vague-alias` | table aliases like `t1`, `a`, `x` | |
-| `missing-cte-summary` / `long-cte-summary` | a CTE with no summary above it, or one over two lines | |
+| `missing-cte-summary` / `long-cte-summary` | a CTE with no summary, or one over two lines | |
+| `summary-place` | a CTE summary above the CTE instead of right after its open paren | |
 | `padding` | "This CTE", "basically", "in order to"… in a CTE summary | |
 | `missing-grain` | a query that doesn't open with `-- one row per <grain>: <what it answers>` | |
 | `summary-shape` | a CTE summary that doesn't start with "one row per" | |
@@ -243,6 +282,7 @@ A column counts as a timestamp when its name ends in `_at`, `_ts`, `_time`, `tim
 | `ordinal` | `ORDER BY 1` / `GROUP BY 1, 2` | |
 | `trailing-comma` | commas at the end of lines; bettersql leads with them | ✅ |
 | `keyword-case` | keywords or function names that aren't UPPERCASE | ✅ |
-| `clause-own-line` | a clause (`FROM`, a join, `WHERE`…) that doesn't start its own line | ✅ |
-| `one-column-per-line` | several columns on one line, or columns on the `SELECT` line | ✅ |
-| `indent` | lines off the 4-space layout, or tabs | ✅ |
+| `clause-own-line` | a clause (`WITH`, `FROM`, a join, `ON`, `WHERE`, `AND`…) that doesn't start its own line, or a clause keyword with its contents on the same line | ✅ |
+| `alias-as` | `AS` before an alias (`orders AS o` → `orders o`, `SUM(x) AS revenue` → `SUM(x) revenue`), unless the alias is a keyword | |
+| `one-column-per-line` | several columns (or `GROUP BY` / `ORDER BY` items) on one line, or columns on the `SELECT` line | ✅ |
+| `indent` | lines off the layout (clauses and CTE bodies at the margin, their contents 4 spaces in), or tabs | ✅ |

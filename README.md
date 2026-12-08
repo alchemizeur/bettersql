@@ -116,6 +116,8 @@ folder; to remove it, delete the folder.
 Needs Python 3 (standard library only). To check your own engine version, `pull` also needs the `duckdb` CLI or
 `psql` on your PATH.
 
+**Model:** use Claude Opus or above.
+
 ## Supported databases
 | dialect | status |
 | --- | --- |

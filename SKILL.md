@@ -1,6 +1,6 @@
 ---
 name: bettersql
-description: First-pass formatting and checking for any SQL, AI-written or hand-written. It catches wrong-result bugs (a left join filtered in WHERE, NOT IN with NULLs, = NULL, timestamp range traps), cuts bloat, and applies one house layout (UPPERCASE keywords, one column per line, leading commas, WHERE 1=1 with one AND per line, clause contents 4 spaces in, named and summarized CTEs), using only features the person's own database version supports. Engine-aware for DuckDB and Postgres. Two modes: flag (report only) and autofix. Use when someone says "format this query", "clean up this SQL", "check my SQL", "review this query", "fix this query", "tighten this query", "lint this", "why is this SQL so long", "make this DuckDB-native" or "what's new in my DuckDB / Postgres", or pastes SQL to review.
+description: First-pass formatting and checking for any SQL, AI-written or hand-written. It catches wrong-result bugs (a left join filtered in WHERE, NOT IN with NULLs, = NULL, timestamp range traps), cuts bloat, and applies one house layout (UPPERCASE keywords, one column per line, leading commas, WHERE 1=1 with one AND per line, clause contents 4 spaces in, named and summarized CTEs), using only features the person's own database version supports. Engine-aware for DuckDB and Postgres. Three modes: flag (report only), autofix, and run (format it, then run it on their database). Use when someone says "run this query", "query my database for", "write a query that", "format this query", "clean up this SQL", "check my SQL", "review this query", "fix this query", "tighten this query", "lint this", "why is this SQL so long", "make this DuckDB-native" or "what's new in my DuckDB / Postgres", pastes SQL, or asks Claude to write any SQL.
 ---
 
 # bettersql
@@ -18,11 +18,17 @@ without `--dialect`. Ask which engine if it isn't clear, and never carry syntax 
 
 ## 1. Know the engine
 1. `python3 "${CLAUDE_SKILL_DIR}/scripts/dictionary.py" status --dialect <duckdb|postgres|snowflake> [--version X]`.
-   If it prints a line starting `ASK:`, ask that question word for word.
-2. On a yes: `python3 "${CLAUDE_SKILL_DIR}/scripts/dictionary.py" pull --dialect <duckdb|postgres> [--db name]`.
+   If it prints a line starting `ASK:`, ask that question word for word, one at a time.
+2. **Docs older than 60 days**, on a yes: read the release notes it names, only what came out after `last_pulled`.
+   For each new function, clause or DDL option that replaces a longer pattern, open its own doc page and add a row
+   to `references/<engine>.md` with today's date in **checked**, and add any new gotcha to its traps. On DuckDB or
+   Postgres, also run it locally, and add a probe to `references/probes.md` if it's a clause. Then set
+   `last_pulled` (and `docs_version` or `release_seen`) to today, and show them the rows you added. Never add a
+   row you haven't opened the doc page for.
+3. **Snapshot missing or stale**, on a yes: `python3 "${CLAUDE_SKILL_DIR}/scripts/dictionary.py" pull --dialect <duckdb|postgres> [--db name]`.
    For Snowflake, have them run `SELECT CURRENT_VERSION();` and export `SHOW FUNCTIONS;` as CSV, then run
    `dictionary.py save file.csv --version X`. Show them what changed.
-3. Use only the `use` list in `account/<engine>.json`, never `not_on_this_version`. With no snapshot, use rows in
+4. Use only the `use` list in `account/<engine>.json`, never `not_on_this_version`. With no snapshot, use rows in
    `references/<engine>.md` whose **since** is at or below their version, and say so.
 
 ## 2. Check
@@ -46,6 +52,18 @@ sometimes flags a line that's right. You read the query and decide; overrule a f
   - If a condition doesn't hold, leave it and say why. **Say plainly when a fix changes the results**
     (`= NULL` → `IS NULL`, `UNION` → `UNION ALL`, moving a filter into a left join's `ON`).
   - **Run the check again, and repeat** until the only findings left are ones you're keeping on purpose.
+- **Run mode** ("run this query", "query my database for…"): format it as in autofix mode, but make only the
+  edits that keep the results the same, then run it with `duckdb <file> -c` or `psql -d <db>`. Ask which database
+  file or name once if it isn't clear. Only `SELECT` / `WITH` queries run without asking; show anything that writes
+  (`INSERT`, `UPDATE`, `DELETE`, `MERGE`, `CREATE`, `DROP`, `ALTER`) and wait for a yes. Hand back the formatted
+  query, then the first 20 rows or so and the row count. If the check found a bug that changes the results, run it
+  as written and say so before the rows ("this left join acts as an inner join; want the fixed version?").
+- **Writing SQL** (any time you write a query for someone, in this skill or not): write it in the house layout
+  from the start, then run the check on it before showing it.
+- **Native first** (writing, fixing or running): before you write an expression, look down the **replaces**
+  column of `references/<engine>.md`. If what you're about to write is there, use that row's construct instead.
+  One function that says what you mean beats a combination that rebuilds it, and once the engine is known,
+  native beats portable.
 
 ## 3. Confirm before handing back
 A clean check isn't the finish line. Read the query and confirm each of these yourself:
@@ -66,6 +84,9 @@ A clean check isn't the finish line. Read the query and confirm each of these yo
   ```
 - **Every computed column has a name** (`SUM(amount) revenue`), and nothing is referenced by position
   (`ORDER BY 1`).
+- **Character patterns use the engine's regex**, not lists of `LIKE`s or `LEFT()` comparisons: "starts with a
+  through d" is `u.name ~* '^[a-d]'` on Postgres, `REGEXP_MATCHES(u.name, '^[a-d]', 'i')` on DuckDB, and
+  `REGEXP_LIKE(u.name, '[a-d].*', 'i')` on Snowflake, which anchors the pattern at both ends.
 - **No magic values.** A code like `status_id = 3` gets a short comment saying what it means; if you don't know,
   ask.
 - **No join multiplies rows.** For each join, confirm the joined side has one row per key at that grain. If it

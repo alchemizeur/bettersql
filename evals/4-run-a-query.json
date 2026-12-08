@@ -1,0 +1,11 @@
+{
+  "skills": ["bettersql"],
+  "query": "run this query on duckdb: select region,count(*) as n,sum(amount) as total from (values ('east',10),('west',5),('east',NULL)) t(region,amount) where amount>0 or amount is null group by region order by 1",
+  "files": [],
+  "expected_behavior": [
+    "Formats the query in the house layout before running it (UPPERCASE keywords, one column per line, leading commas, clause contents 4 spaces in, WHERE 1=1 with the OR wrapped in AND (...))",
+    "Makes only edits that keep the results the same; does not silently change what the query returns",
+    "Runs it on DuckDB without asking, since it only reads, and shows the formatted query, then the rows (east: n 2, total 10; west: n 1, total 5) and the row count",
+    "Mentions at most a line or two about anything it noticed (like the ORDER BY 1 or the unnamed VALUES alias t), without listing every layout change"
+  ]
+}

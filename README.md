@@ -12,6 +12,7 @@ proves its part changed no tokens), the bugs that would return wrong rows (named
 grain line plus a summary on every CTE, so the CTE lines read as an outline of the whole query.
 
 Ask it things like:
+- "run this query": the query formatted, then run on your database (anything that writes asks first), with the rows
 - "check my SQL" or "review this query": the findings, worst first, with nothing changed
 - "clean up this query", "format this" or "fix this query": the rewritten query, plus a few lines on anything that
   changed the results
@@ -103,8 +104,8 @@ writes the smallest query that answers the question, and runs a rule-based check
 - `scripts/dictionary.py`: checks *your* engine (version, functions, probes) and writes what you can use to `account/<engine>.json`
 - `scripts/check.py`: the check, deterministic and Python standard library only
 - `examples/duckdb/`, `examples/postgres/`, `examples/snowflake/`: a bloated query and its lean rewrite
-- `tests/test_check.py`: tests for the check (`python3 tests/test_check.py`); run them after changing a rule
-- `evals/`: three scenarios to run the skill against (review, autofix on Postgres, timestamps), each with the behavior to expect
+- `tests/`: tests for the check and the freshness asks (`python3 -m unittest discover -s tests`); run them after changing a rule
+- `evals/`: four scenarios to run the skill against (review, autofix on Postgres, timestamps, running a query), each with the behavior to expect
 
 ## Install
 Copy the `bettersql` folder into `~/.claude/skills/`. Claude picks it up when you ask it to format, check or fix SQL.
@@ -130,6 +131,16 @@ each use, `status` asks whether to check again if your version changed, the snap
 reference file was updated since. It also says when you're on a version newer than the reference was checked
 against. DuckDB and Postgres check themselves (`pull`); for Snowflake you save a `SHOW FUNCTIONS` export
 (`save`). Snapshots live in `account/`, which is git-ignored.
+
+The reference files keep themselves current too. Each one records the day it was last checked against the
+engine's docs and where that engine posts its release notes. Once that's over 60 days ago, `status` asks:
+```
+ASK: references/snowflake.md was last checked against Snowflake's docs on 2026-12-08, 61 days ago. Want me to
+read the release notes (https://docs.snowflake.com/en/release-notes/new-features) for anything new since then
+and add it?
+```
+On a yes, Claude reads only what came out since that day, opens each new feature's own doc page, adds a row for
+anything that replaces a longer pattern (run locally first on DuckDB and Postgres), and shows you what it added.
 
 ## The check
 The check is Claude's first sweep, not the final word. It matches patterns fast; Claude then reads the query,

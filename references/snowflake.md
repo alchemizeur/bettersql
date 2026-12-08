@@ -70,6 +70,8 @@ Each row was checked on its own doc page on the date in the last column.
 - **`ROLLUP` subtotal rows show NULL** in the rolled-up columns; use `GROUPING(col)` to tell them from real NULLs.
 - **`PIVOT` takes one aggregate** (`SUM`, `COUNT`, `AVG`, `MIN` or `MAX`). `UNPIVOT` drops NULLs unless you write
   `INCLUDE NULLS`, and it must sit right after a table or subquery, not after a join.
+- **`REGEXP_LIKE` (and `RLIKE`) match the whole string:** the pattern is anchored at both ends, so "starts with
+  abc" is `REGEXP_LIKE(x, 'abc.*')`, not `'^abc'`. Add `'i'` as the third argument to ignore case.
 - **`TIME_SLICE` needs a `DATE` or `TIMESTAMP_NTZ`**; cast an `LTZ` first.
 - **`SEQ4()` can skip numbers**; number a spine with `ROW_NUMBER() OVER (ORDER BY SEQ4())`.
 - **`SAMPLE … SEED` only works with `SYSTEM` / `BLOCK`**, and not on views or subqueries.

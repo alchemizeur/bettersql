@@ -2,6 +2,7 @@
 last_pulled: 2026-12-06
 docs_version: 2.0
 docs: https://duckdb.org/docs/2.0/
+release_notes: https://github.com/duckdb/duckdb/releases
 ---
 # DuckDB features to prefer (tier 1)
 

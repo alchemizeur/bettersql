@@ -13,6 +13,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 ACCOUNT = ROOT / "account"
 REFS = ROOT / "references"
 STALE_DAYS = 30
+DOCS_STALE_DAYS = 60
 DIALECTS = ("duckdb", "postgres", "snowflake")
 SECTION = {"duckdb": "DuckDB", "postgres": "Postgres", "snowflake": "Snowflake"}
 LABEL = {"snowflake": "your Snowflake account", "duckdb": "your DuckDB install", "postgres": "your Postgres server"}
@@ -184,8 +185,22 @@ def save(a):
     write(a, a.dialect, a.version, fns, {k: None for k in probes(a.dialect)})
 
 
+def docs_age(a, d):
+    meta, _ = reference(d)
+    checked = meta.get("last_pulled")
+    if not checked:
+        return
+    age = (today(a) - dt.date.fromisoformat(checked)).days
+    if age > DOCS_STALE_DAYS:
+        where = meta.get("release_notes") or meta.get("docs")
+        print(f"ASK: references/{d}.md was last checked against {SECTION[d]}'s docs on {checked}, {age} days ago. "
+              f"Want me to read the release notes ({where}) for anything new since then and add it?")
+        return True
+
+
 def status(a):
     d, s = a.dialect, load(a.dialect)
+    stale_docs = docs_age(a, d)
     if not s:
         print(f"ASK: No snapshot of {LABEL[d]} yet. Want me to check which functions and clauses it has?")
         sys.exit(2)
@@ -205,6 +220,8 @@ def status(a):
     docs = meta.get("docs_version")
     if docs and newer(a.version or s["version"], docs):
         print(f"NOTE: references/{d}.md was checked through {docs}; {a.version or s['version']} is newer, so its advice may miss new features.")
+    if stale_docs and not ask:
+        sys.exit(2)
     if ask:
         print(f"ASK: Last pulled {s['pulled']} on {d} {s['version']}. Want me to check {LABEL[d]} again and show what changed?")
         sys.exit(2)

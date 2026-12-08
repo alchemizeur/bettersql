@@ -2,6 +2,7 @@
 last_pulled: 2026-12-07
 docs_version: 19
 docs: https://www.postgresql.org/docs/19/
+release_notes: https://www.postgresql.org/docs/release/
 ---
 # Postgres features to prefer (tier 1)
 

@@ -18,6 +18,21 @@ Ask it things like:
 - "what's new in my Postgres": what your version can use
 - "why is this SQL so long": where the bloat is
 
+## Contents
+- [How the script and Claude split the work](#how-the-script-and-claude-split-the-work)
+- [Example: one query, from paste to hand-back](#example-one-query-from-paste-to-hand-back)
+- [Install and requirements](#install-and-requirements)
+- [Supported databases](#supported-databases)
+- [Formatting rules (the house layout)](#formatting-rules-the-house-layout)
+- [Wrong-result bugs it catches](#wrong-result-bugs-it-catches)
+- [Timestamp bugs it catches](#timestamp-bugs-it-catches)
+- [How it keeps up with database versions](#how-it-keeps-up-with-database-versions)
+- [Running the check script](#running-the-check-script)
+  - [Every check, by category](#every-check-by-category)
+- [Benchmark results](#benchmark-results)
+- [Skill contents](#skill-contents)
+- [License](#license)
+
 ## How the script and Claude split the work
 ```mermaid
 flowchart LR

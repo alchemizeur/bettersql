@@ -92,8 +92,11 @@ With a few lines for the writer:
 There's no `WHERE 1=1` because no conditions were left once the filters moved into the join.
 
 ## Install and requirements
-Copy the `bettersql` folder into `~/.claude/skills/`. Claude picks it up when you ask it to write, run, format,
-check or fix SQL.
+```
+git clone https://github.com/alchemizeur/bettersql ~/.claude/skills/bettersql
+```
+Claude picks it up when you ask it to write, run, format, check or fix SQL. To update, run `git pull` in that
+folder; to remove it, delete the folder.
 
 Needs Python 3 (standard library only). To check your own engine version, `pull` also needs the `duckdb` CLI or
 `psql` on your PATH.
@@ -518,3 +521,6 @@ All were fixed the same day, and each now has a test.
 - `evals/`: ten scenarios to run the skill against (review, autofix, timestamps, running a query, and the six from the stress benchmark), each with the behavior to expect
 
 </details>
+
+## License
+MIT. See `LICENSE`.

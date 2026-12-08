@@ -179,7 +179,7 @@ These don't just make SQL longer. They return the wrong rows, and nothing errors
 | `BETWEEN` on timestamps | stops at midnight, dropping almost all of the last day | `>= start AND < next_day` |
 
 <details>
-<summary>Wrong and right SQL for each bug</summary>
+<summary>SQL examples: the buggy query and the corrected one, for each bug</summary>
 
 **A left join filtered in `WHERE`.** Customers with no payment get a NULL status, `WHERE` drops them, and the
 "left" did nothing. This is the most common real bug in AI-generated SQL. (`WHERE p.id IS NULL`, the anti-join
@@ -252,7 +252,7 @@ before refreshing either:
 Claude and the check both read the snapshot, so neither suggests something your version doesn't have.
 
 <details>
-<summary>Example output: the version pull and the 60-day docs ask</summary>
+<summary>Example output: checking your database version, and the 60-day docs prompt</summary>
 
 ```
 python3 scripts/dictionary.py pull --dialect postgres
@@ -299,7 +299,7 @@ python3 scripts/check.py query.sql --dialect postgres --fix
 Each `after.sql` in `examples/` passes with 0 findings and returns the same rows as its `before.sql`.
 
 <details>
-<summary>All 22 findings from that run</summary>
+<summary>Full output: all 22 findings from that run</summary>
 
 ```
 checking against postgres 15.2 (from account/postgres.json, pulled 2026-12-07)
@@ -331,10 +331,10 @@ examples/postgres/before.sql:20  one-column-per-line  put SELECT on its own line
 </details>
 
 ### Every check, by category
-Five are fixed by the script (marked ✅ under Layout); Claude makes the rest.
+Five are fixed by the script (marked ✅ under "Checks for layout"); Claude makes the rest.
 
 <details>
-<summary>Wrong rows (3)</summary>
+<summary>Checks for wrong results (3)</summary>
 
 | check | flags |
 | --- | --- |
@@ -345,7 +345,7 @@ Five are fixed by the script (marked ✅ under Layout); Claude makes the rest.
 </details>
 
 <details>
-<summary>Time (6)</summary>
+<summary>Checks for timestamp bugs (6)</summary>
 
 | check | flags |
 | --- | --- |
@@ -359,7 +359,7 @@ Five are fixed by the script (marked ✅ under Layout); Claude makes the rest.
 </details>
 
 <details>
-<summary>Engine (5)</summary>
+<summary>Checks for engine-specific syntax (5)</summary>
 
 | check | flags |
 | --- | --- |
@@ -372,7 +372,7 @@ Five are fixed by the script (marked ✅ under Layout); Claude makes the rest.
 </details>
 
 <details>
-<summary>Joins and bloat (10)</summary>
+<summary>Checks for joins and unneeded SQL (10)</summary>
 
 | check | flags |
 | --- | --- |
@@ -390,7 +390,7 @@ Five are fixed by the script (marked ✅ under Layout); Claude makes the rest.
 </details>
 
 <details>
-<summary>Names and summaries (9)</summary>
+<summary>Checks for naming and CTE summaries (9)</summary>
 
 | check | flags |
 | --- | --- |
@@ -407,7 +407,7 @@ Five are fixed by the script (marked ✅ under Layout); Claude makes the rest.
 </details>
 
 <details>
-<summary>Layout (7)</summary>
+<summary>Checks for layout (7)</summary>
 
 | check | flags | script fixes it |
 | --- | --- | --- |
@@ -450,7 +450,7 @@ Run it yourself with `python3 tests/stress/run.py`.
 </details>
 
 <details>
-<summary>What TPC-H and TPC-DS are</summary>
+<summary>Definitions: what TPC-H and TPC-DS are, and how they were run</summary>
 
 The industry's standard database benchmarks: fixed sets of queries that database makers run to show how fast and
 correct their engines are. They're published by the TPC (Transaction Processing Performance Council), a

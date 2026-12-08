@@ -57,6 +57,12 @@ def strip(sql):
     return QUOTED.sub(blank, sql)
 
 
+def back(raw, pos):
+    while pos > 0 and raw[pos - 1] in " \t":
+        pos -= 1
+    return pos
+
+
 def line_of(sql, pos):
     return sql.count("\n", 0, pos) + 1
 
@@ -680,10 +686,7 @@ def fix(raw):
     sql = mask(raw)
     spans = []
     for pos, base in clause_hits(sql):
-        start = pos
-        while start > 0 and raw[start - 1] in " \t":
-            start -= 1
-        spans.append((start, pos, "\n" + base))
+        spans.append((back(raw, pos), pos, "\n" + base))
     raw = edit(raw, spans, "clauses moved to their own lines")
 
     spans = []
@@ -710,10 +713,7 @@ def fix(raw):
         ind = indent_of(sql, start) + "    "
         breaks = []
         for b in and_breaks(sql, end, stop):
-            ws = b
-            while raw[ws - 1] in " \t":
-                ws -= 1
-            breaks.append((ws, b, "\n" + ind))
+            breaks.append((back(raw, b), b, "\n" + ind))
         spans += breaks
     raw = edit(raw, spans, "one AND per line in WHERE")
 
@@ -722,11 +722,8 @@ def fix(raw):
     for at, end, content, _ in clause_bodies(sql):
         spans.append((end, content, "\n" + indent_of(sql, at) + "    "))
     for m in ons(sql):
-        ws = m.start()
-        while raw[ws - 1] in " \t":
-            ws -= 1
         ls = sql.rfind("\n", 0, m.start()) + 1
-        spans.append((ws, m.start(), "\n" + indent_of(sql, ls) + ("" if re.match(r"\s*(?:\w+\s+)*join\b", sql[ls:], re.I) is None else "    ")))
+        spans.append((back(raw, m.start()), m.start(), "\n" + indent_of(sql, ls) + ("" if re.match(r"\s*(?:\w+\s+)*join\b", sql[ls:], re.I) is None else "    ")))
     raw = edit(raw, spans, "clause contents on the next line")
 
     sql = mask(raw)
@@ -734,10 +731,7 @@ def fix(raw):
     for start, end, stop in on_segments(sql):
         ind = indent_of(sql, start)
         for b in and_breaks(sql, end, stop):
-            ws = b
-            while raw[ws - 1] in " \t":
-                ws -= 1
-            spans.append((ws, b, "\n" + ind))
+            spans.append((back(raw, b), b, "\n" + ind))
     raw = edit(raw, spans, "one AND per line in ON")
 
     sql = mask(raw)
@@ -747,16 +741,12 @@ def fix(raw):
         e = at + 1
         while e < len(raw) and raw[e] in " \t":
             e += 1
-        s0 = at
-        while raw[s0 - 1] in " \t":
-            s0 -= 1
-        spans.append((s0, e, "\n" + ind + ", "))
+        spans.append((back(raw, at), e, "\n" + ind + ", "))
     raw = edit(raw, spans, "one GROUP BY / ORDER BY item per line")
 
     sql = mask(raw)
     spans = []
     for m, start, stop, commas, term in select_lists(sql):
-        seg = raw[m.start():stop]
         if not commas or term not in ("from", "union", "except", "intersect", "into") or has_comment(raw, m.start(), stop):
             continue
         base = indent_of(sql, m.start())

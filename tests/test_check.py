@@ -211,6 +211,25 @@ class Fix(unittest.TestCase):
         fixed, _ = fix(G + "SELECT\n    o.id\nFROM orders o\nWHERE 1=1 AND o.a = 1 AND o.d BETWEEN 1 AND 5 AND o.b = 2\n")
         self.assertTrue(fixed.endswith("WHERE\n    1=1\n    AND o.a = 1\n    AND o.d BETWEEN 1 AND 5\n    AND o.b = 2\n"))
 
+    def test_statements_get_their_own_lines(self):
+        cases = {
+            "create table t2 as select a.id, a.x from t a\n": "CREATE TABLE t2 AS\nSELECT\n    a.id\n    , a.x\nFROM\n    t a\n",
+            "insert into t2 (id, x) select a.id, a.x from t a\n": "INSERT INTO t2 (id, x)\nSELECT\n    a.id\n    , a.x\nFROM\n    t a\n",
+            "update t set x = 1, y = coalesce(y, 2) where id = 2\n": "UPDATE t\nSET\n    x = 1\n    , y = COALESCE(y, 2)\nWHERE\n    id = 2\n",
+            "select a.id from t a union all select b.id from u b\n": "SELECT\n    a.id\nFROM\n    t a\nUNION ALL\nSELECT\n    b.id\nFROM\n    u b\n",
+            "merge into t using s on t.id = s.id when matched then update set x = s.x when not matched then insert (id, x) values (s.id, s.x)\n":
+                "MERGE INTO t\nUSING s\n    ON t.id = s.id\nWHEN MATCHED THEN UPDATE SET x = s.x\nWHEN NOT MATCHED THEN INSERT (id, x) VALUES (s.id, s.x)\n",
+            "with x as (select 1 as n), y as (select n from x) select n from y\n":
+                "WITH\nx AS (\nSELECT\n    1 AS n\n)\n, y AS (\nSELECT\n    n\nFROM\n    x\n)\nSELECT\n    n\nFROM\n    y\n",
+            "set search_path = foo\n": "SET search_path = foo\n",
+            "select a from t join u using (id)\n": "SELECT\n    a\nFROM\n    t\nJOIN\n    u USING (id)\n",
+        }
+        for sql, want in cases.items():
+            with self.subTest(sql=sql[:40]):
+                fixed, _ = fix(sql)
+                self.assertEqual(fixed, want)
+                self.assertEqual(fix(fixed)[0], fixed)
+
     def test_token_edits_are_flagged_not_made(self):
         cases = {
             "where-one-equals-one": "SELECT\n    o.id\nFROM\n    orders o\nWHERE\n    o.a = 1 OR o.b = 2\n",

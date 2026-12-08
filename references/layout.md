@@ -44,7 +44,15 @@ ORDER BY
 - One column or item per line, with leading commas.
 - `ON` on its own line under the joined table, and each `AND` in `ON` or `WHERE` on its own line.
 - UPPERCASE keywords and functions; strings, `"quoted"` names, tables and columns as written.
-- A closing `)` lines up with the line that opened it.
+- A closing `)` lines up with the line that opened it, and a CTE's `)` gets its own line.
+- Statements around a query: `CREATE TABLE t AS` / `INSERT INTO t (…)` on their own line with the `SELECT` under
+  them; `UNION ALL`, `EXCEPT` and `INTERSECT` alone between two `SELECT`s; `UPDATE t`, then `SET` with one
+  assignment per line; `MERGE INTO t`, `USING s`, `ON …` and each `WHEN [NOT] MATCHED THEN …` on its own line.
+
+## Situational (you, by judgment)
+Anything the script leaves on one line that reads badly is yours to break: a long `MERGE` action, a long
+`VALUES` list, a long `CASE`, a long function call, other DDL (`CREATE VIEW`, `ALTER`, column definitions). Follow
+the same habits: one item per line, leading commas, contents 4 spaces in.
 
 ## Edits (you)
 - **Grain first:** `-- one row per <grain>: <what it answers>`, then a blank line.

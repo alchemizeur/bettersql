@@ -231,6 +231,10 @@ ORDER BY
 - **No `AS` before aliases:** `customers c`, `SUM(p.amount) revenue`. It stays only where SQL needs it: `name AS (`
   for a CTE, `CAST(x AS INT)`, and an alias that's a keyword (`EXTRACT(YEAR FROM ts) AS year`), since bare
   `year`, `day` or `order` is a syntax error on both Postgres and DuckDB.
+- **Statements around a query get the same treatment:** `CREATE TABLE t AS` or `INSERT INTO t (…)` on its own
+  line with the `SELECT` under it, `UNION ALL` alone between `SELECT`s, `UPDATE t` then `SET` with one assignment
+  per line, and `MERGE` with `USING`, `ON` and each `WHEN … MATCHED` on its own line. Longer or rarer statements
+  (other DDL, long `VALUES` lists) are laid out by Claude, by the same habits.
 - **UPPERCASE keywords and functions.** Strings, `"quoted"` names, tables and columns stay as written.
 - Subqueries inside a condition (`NOT EXISTS (…)`) are left as written, and a closing `)` lines up with the line
   that opened it. Running `--fix` twice changes nothing the second time.

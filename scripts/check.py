@@ -148,6 +148,20 @@ def case_hits(sql):
     return hits
 
 
+STATEMENT_PARTS = re.compile(r"\bselect\b|\bset\b|\busing\b|\bwhen\s+(?:not\s+)?matched\b", re.I)
+
+
+def statement_part(lv, m):
+    w = m.group().lower()
+    before = lv[:m.start()]
+    stmt = before[max(before.rfind(";"), 0):]
+    if w == "select":
+        return not re.search(r"\(\s*$", lv[lv.rfind("\n", 0, m.start()) + 1:m.start()])
+    if w == "set":
+        return bool(re.search(r"\bupdate\s+[\w.\"]+(?:\s+(?:as\s+)?\w+)?\s*$", before, re.I))
+    return bool(re.search(r"\bmerge\s+into\b", stmt, re.I))
+
+
 def clause_hits(sql):
     lv = levels(sql)
     for m in CLAUSES.finditer(lv):
@@ -157,6 +171,17 @@ def clause_hits(sql):
         if sql[line_start:m.start()].strip():
             sel = [s.start() for s in re.finditer(r"\b(?:select|with)\b", lv[:m.start()], re.I)]
             yield m.start(), indent_of(sql, sel[-1]) if sel else ""
+    for m in STATEMENT_PARTS.finditer(lv):
+        line_start = lv.rfind("\n", 0, m.start()) + 1
+        if lv[m.start()] != " " and sql[line_start:m.start()].strip() and statement_part(lv, m):
+            yield m.start(), indent_of(sql, m.start())
+    for _, pos, _, paren in ctes(sql, sql):
+        close = close_paren(sql, paren)
+        if close < len(sql) and sql[sql.rfind("\n", 0, close) + 1:close].strip():
+            yield close, indent_of(sql, pos)
+        comma = len(sql[:pos].rstrip()) - 1
+        if comma >= 0 and sql[comma] == "," and "\n" not in sql[comma:pos] and sql[sql.rfind("\n", 0, comma) + 1:comma].strip():
+            yield comma, indent_of(sql, pos)
 
 
 def select_lists(sql):
@@ -177,6 +202,7 @@ def select_lists(sql):
 
 
 STARTERS = re.compile(r"(?:select|with|from|where|group|having|qualify|window|order|limit|offset|union|except|intersect|"
+                      r"create|insert|update|delete|merge|set|using|values|returning|when\s+(?:not\s+)?matched|"
                       r"inner|left|right|full|cross|asof|positional|semi|anti|natural|join)\b", re.I)
 
 
@@ -215,7 +241,7 @@ def inline_summary(raw, paren):
     return got
 
 
-BODY = re.compile(r"^[ \t]*(select|from|(?:(?:inner|left|right|full|cross|asof|positional|semi|anti|natural)\s+(?:outer\s+)?)?join|where|group\s+by|having|qualify|order\s+by)\b", re.I | re.M)
+BODY = re.compile(r"^[ \t]*(select|set|from|(?:(?:inner|left|right|full|cross|asof|positional|semi|anti|natural)\s+(?:outer\s+)?)?join|where|group\s+by|having|qualify|order\s+by)\b", re.I | re.M)
 SELECT_KW = re.compile(r"select\b(?:\s+all\b|\s+distinct\b(?:\s+on\s*\([^)]*\))?)?", re.I)
 
 
@@ -227,6 +253,8 @@ def clause_bodies(sql):
         eol = sql.find("\n", end)
         line = sql[end:eol if eol != -1 else len(sql)]
         if not line.strip() or (kw != "select" and re.match(r"\s*(?:all\b|lateral\b|\()", line, re.I)):
+            continue
+        if kw == "set" and not re.search(r"\bupdate\s+[\w.\"]+(?:\s+(?:as\s+)?\w+)?\s*$", lv[:m.start(1)], re.I):
             continue
         yield m.start(1), end, end + len(line) - len(line.lstrip(" \t")), " ".join(sql[m.start(1):end].split()).upper()
 
@@ -240,9 +268,11 @@ def ons(sql):
 
 def by_lists(sql):
     lv = levels(sql)
-    for m in re.finditer(r"\b(?:group|order)\s+by\b", lv, re.I):
+    for m in re.finditer(r"\b(?:group|order)\s+by\b|\bset\b", lv, re.I):
+        if m.group().lower() == "set" and not re.search(r"\bupdate\s+[\w.\"]+(?:\s+(?:as\s+)?\w+)?\s*$", lv[:m.start()], re.I):
+            continue
         rest = top_level(sql[m.end():])
-        end = re.search(r"\b(?:having|qualify|limit|offset|window|union|except|intersect|order\s+by)\b|\)|;", rest, re.I)
+        end = re.search(r"\b(?:having|qualify|limit|offset|window|union|except|intersect|order\s+by|where|from|returning)\b|\)|;", rest, re.I)
         seg = rest[:end.start() if end else len(rest)]
         for c in re.finditer(r",", seg):
             at = m.end() + c.start()

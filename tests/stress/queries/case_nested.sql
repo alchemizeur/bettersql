@@ -1,0 +1,1 @@
+select o.order_id, case when o.amount > 100 then case when o.status_id = 3 then 'big paid' else 'big other' end when o.amount between 50 and 100 then 'mid' else 'small' end bucket from orders o where o.order_id <= 20 order by 1

@@ -1,0 +1,1 @@
+select o.customer_id, o.order_id, sum(o.amount) over (partition by o.customer_id order by o.created_at rows between unbounded preceding and current row) running, lag(o.amount, 1, 0) over (partition by o.customer_id order by o.created_at) prev from orders o where o.customer_id < 3 order by 1, 2

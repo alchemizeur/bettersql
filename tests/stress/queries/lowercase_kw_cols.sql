@@ -1,0 +1,1 @@
+select o."status_id", count(*) as "count", min(o.amount) as "min" from orders as o group by o."status_id" order by 1

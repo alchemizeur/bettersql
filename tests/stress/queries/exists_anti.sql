@@ -1,0 +1,1 @@
+select c.customer_id from customers c where not exists (select 1 from orders o where o.customer_id = c.customer_id and o.status_id = 4) and exists (select 1 from orders o2 where o2.customer_id = c.customer_id) order by 1

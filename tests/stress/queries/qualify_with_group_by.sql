@@ -1,0 +1,1 @@
+select c.region, c.customer_id, sum(o.amount) total from customers c join orders o on o.customer_id = c.customer_id group by c.region, c.customer_id qualify row_number() over (partition by c.region order by sum(o.amount) desc) <= 2 order by 1, 3 desc

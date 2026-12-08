@@ -1,0 +1,1 @@
+select c.customer_id, count(o.order_id) n from customers c left join orders o on o.customer_id = c.customer_id and o.amount between 10 and 50 and o.status_id in (1, 3) group by c.customer_id order by 1 limit 5

@@ -1,0 +1,1 @@
+select 1e3::int a, -2.5 b, 7 // 2 c, 7 / 2 d, '2026-01-01'::date + interval 3 day e, cast('12' as integer) + 1 f, 'a' || 'b' g

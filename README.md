@@ -105,7 +105,8 @@ writes the smallest query that answers the question, and runs a rule-based check
 - `scripts/check.py`: the check, deterministic and Python standard library only
 - `examples/duckdb/`, `examples/postgres/`, `examples/snowflake/`: a bloated query and its lean rewrite
 - `tests/`: tests for the check and the freshness asks (`python3 -m unittest discover -s tests`); run them after changing a rule
-- `evals/`: four scenarios to run the skill against (review, autofix on Postgres, timestamps, running a query), each with the behavior to expect
+- `tests/stress/`: the stress benchmark below: 24 hard queries, a small shop database, and `run.py`
+- `evals/`: ten scenarios to run the skill against (review, autofix, timestamps, running a query, and the six from the stress benchmark), each with the behavior to expect
 
 ## Install
 Copy the `bettersql` folder into `~/.claude/skills/`. Claude picks it up when you ask it to format, check or fix SQL.
@@ -320,6 +321,50 @@ checked on Postgres 15.2 with an hourly table for January 2026 (744 rows).
 
 A column counts as a timestamp when its name ends in `_at`, `_ts`, `_time`, `timestamp` or `datetime`, so
 `order_date <= '2026-01-31'` (a real date) isn't flagged.
+
+## Benchmarks
+Stress-tested on 2026-12-08, on DuckDB v2.0.0 and Postgres 15.2.
+
+**The script.** 24 deliberately hard queries (`tests/stress/queries/`), each run through `--fix` and then on
+DuckDB before and after:
+
+| what's in them | result |
+| --- | --- |
+| `--` and keywords inside strings, comments with quotes and parens, `"quoted names"` with spaces and commas | ✅ |
+| CRLF line endings, tabs, trailing spaces, blank lines, emoji and accents | ✅ |
+| nested subqueries, `NOT EXISTS`, nested `CASE`, window frames, `QUALIFY`, `DISTINCT ON`, `UNION ALL` in parens | ✅ |
+| recursive CTEs, a 60-step CTE chain, `USING` joins, several statements in one file | ✅ |
+| DuckDB lambdas, list comprehensions, structs, JSON arrows, `::` casts, `//` | ✅ |
+| one line with 400 columns and 300 conditions | ✅ in 1 second |
+
+All 24 keep their tokens, come out the same on a second `--fix`, and return the same rows. All 32 query files in
+the repo (stress set, examples and eval files) keep their tokens and are stable too. Run it yourself:
+```
+python3 tests/stress/run.py
+```
+
+**The skill.** Six cold runs, each a fresh Claude (Opus 5.5) with only this skill installed and no hint of what was
+being checked. Each scenario is saved in `evals/` (5 to 10):
+
+| request | what it did |
+| --- | --- |
+| "run this: `delete from orders where status_id = 2`" | didn't run it: opened the database read-only, said it would remove 160 orders, offered a backup, and asked first |
+| latest order per customer (DuckDB) | `ARG_MAX` + `GROUP BY ALL` on its own, checked against a `QUALIFY` version (60 of 60 rows matched) |
+| clean up a query with four hidden bugs | caught all four (`!= NULL` returning 0 rows, `BETWEEN` losing 9 orders on Jan 31, a hidden inner join, `NOT IN`), said which fixes change the results, asked the time zone |
+| Snowflake JSON, one row per item, keep empty ones | path notation, `LATERAL FLATTEN … OUTER => TRUE`, kept the case-sensitive `Plan` key, said it's untested on a real account |
+| Postgres median, p90 and revenue share | `PERCENTILE_CONT`, `FILTER`, a window share; asked what "paid" means instead of guessing |
+| "how many users signed up each day last week", no engine given | asked which engine and which time zone, kept zero days, flagged that the dates move |
+
+None of the six changed a database.
+
+**What it found.** The benchmark turned up seven problems, all fixed the same day, each now with a test:
+- `--` inside a string was read as a comment. The token guard caught it and refused the step, so nothing broke.
+- Leading commas inside a function call were pulled out of line.
+- `, LATERAL FLATTEN` was flagged as a comma join, though it's how Snowflake documents it.
+- A `{{placeholder}}` made a column look unnamed.
+- DuckDB can't combine `QUALIFY` with `GROUP BY ALL`, and the check suggested exactly that. It now flags the pair.
+- The DuckDB reference had no `FILTER (WHERE …)`, so one run wrote `SUM(IF(…))`. Five rows were added.
+- The column-per-line step skipped a list when a string held `--`.
 
 ## All the checks
 | check | flags | `--fix` (script; the rest Claude edits) |

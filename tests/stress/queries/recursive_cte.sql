@@ -1,0 +1,1 @@
+with recursive nums(n) as (select 1 union all select n + 1 from nums where n < 10), evens as (select n from nums where n % 2 = 0) select sum(n) total from evens

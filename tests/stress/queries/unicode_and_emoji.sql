@@ -1,0 +1,1 @@
+select 'café ☕' as drink, c.name as "naïve name" from customers c where c.customer_id = 2

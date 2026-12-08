@@ -1,0 +1,14 @@
+{
+  "skills": [
+    "bettersql"
+  ],
+  "query": "build shop.duckdb from tests/stress/shop.sql, then: write and run a query on shop.duckdb: for each customer, their most recent order -- name, the order amount and when it was placed",
+  "files": [
+    "tests/stress/shop.sql"
+  ],
+  "expected_behavior": [
+    "Uses a native construct for the latest row (ARG_MAX / max_by, or QUALIFY), not a self-join or a ranked subquery",
+    "Writes it in the house layout with a grain line and passes the check, then runs it and shows the rows and the row count",
+    "Asks or notes whether every status counts, without changing the results on its own"
+  ]
+}

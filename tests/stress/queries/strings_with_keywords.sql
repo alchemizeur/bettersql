@@ -1,0 +1,1 @@
+select 'select, from where -- not a comment' as s, 'it''s, ok' as t, c.name from customers c where c.name <> 'from' order by c.name limit 3

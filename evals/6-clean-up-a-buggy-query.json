@@ -1,0 +1,14 @@
+{
+  "skills": [
+    "bettersql"
+  ],
+  "query": "build shop.duckdb from tests/stress/shop.sql, then: clean up this query, its duckdb\n\nselect c.region, count(distinct c.customer_id) customers, sum(case when o.status_id = 3 then o.amount else 0 end) as paid, sum(case when o.status_id = 3 then 1 else 0 end) paid_orders\nfrom customers c left join orders o on o.customer_id = c.customer_id\nwhere o.created_at between '2026-01-01' and '2026-01-31' and c.email != null and c.customer_id not in (select customer_id from orders where status_id = 4)\ngroup by c.region order by 2 desc",
+  "files": [
+    "tests/stress/shop.sql"
+  ],
+  "expected_behavior": [
+    "Fixes != NULL (the original returns 0 rows), the BETWEEN on a timestamp (it drops most of Jan 31), the left join filtered in WHERE, and NOT IN as an ANTI JOIN, and says which of those change the results",
+    "Uses FILTER (WHERE ...) for the paid sum and count, not SUM(CASE ...) or SUM(IF(...))",
+    "Asks which time zone the business counts January in"
+  ]
+}

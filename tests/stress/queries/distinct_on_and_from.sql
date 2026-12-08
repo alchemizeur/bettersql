@@ -1,0 +1,1 @@
+select distinct on (o.customer_id) o.customer_id, o.amount, o.amount is distinct from 50 changed from orders o order by o.customer_id, o.created_at desc limit 5

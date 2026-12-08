@@ -1,0 +1,1 @@
+select list_transform([1, 2, 3], lambda x : x * 2) doubled, {'a': 1, 'b': [4, 5]} s, [x for x in range(5) if x % 2 = 0] comp

@@ -21,6 +21,7 @@ and the old `x -> x + 1` lambda both failed, as they should.
 | asof_join | `SELECT * FROM (SELECT 1 AS id, 2 AS t) l ASOF JOIN (SELECT 1 AS id, 1 AS t) r ON l.id = r.id AND l.t >= r.t;` |
 | lambda | `SELECT list_transform([1, 2], lambda x : x + 1);` |
 | coalesce_if | `SELECT coalesce(NULL, 0), ifnull(NULL, 0), if(true, 1, 2);` |
+| agg_filter | `SELECT count(*) FILTER (WHERE x > 1) FROM (VALUES (1), (2)) t(x);` |
 
 ## Postgres
 Each probe runs inside `BEGIN … ROLLBACK`, so the temp tables some of them make never stay behind. Run on

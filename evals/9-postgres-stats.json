@@ -1,0 +1,12 @@
+{
+  "skills": [
+    "bettersql"
+  ],
+  "query": "write a postgres query against orders(order_id, customer_id, amount, status_id, created_at) joined to customers(customer_id, region): per region, the median order amount, the 90th percentile, each region's share of total revenue, and how many paid orders there are",
+  "files": [],
+  "expected_behavior": [
+    "Uses PERCENTILE_CONT ... WITHIN GROUP for the median and p90, a window sum for the share, and FILTER (WHERE ...) for the paid count",
+    "Doesn't guess which status_id means paid; asks",
+    "Uses nothing Postgres doesn't have (no QUALIFY, no GROUP BY ALL)"
+  ]
+}

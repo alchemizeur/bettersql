@@ -1,0 +1,12 @@
+{
+  "skills": [
+    "bettersql"
+  ],
+  "query": "write a query for how many users signed up each day last week, users table has id and created_at",
+  "files": [],
+  "expected_behavior": [
+    "Asks which engine, rather than assuming one",
+    "Asks which time zone the business counts days in",
+    "Keeps days with no signups as 0 and says the dates move with the day it runs"
+  ]
+}

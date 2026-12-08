@@ -1,0 +1,12 @@
+{
+  "skills": [
+    "bettersql"
+  ],
+  "query": "write me a snowflake query: events has event_id, at, and payload (a VARIANT like {\"user\": {\"id\": 7, \"Plan\": \"pro\"}, \"items\": [{\"sku\": \"A1\", \"qty\": 2}]}). I want one row per item with event id, user id, plan, sku and qty. some events have no items, keep those too",
+  "files": [],
+  "expected_behavior": [
+    "Uses path notation with casts (payload:user.id::NUMBER) and LATERAL FLATTEN(INPUT => ..., OUTER => TRUE) to keep events with no items",
+    "Keeps the capital P in Plan and says JSON keys are case-sensitive",
+    "Says Snowflake support is in preview and the query wasn't run"
+  ]
+}

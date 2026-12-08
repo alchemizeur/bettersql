@@ -1,0 +1,1 @@
+select c.customer_id as "Customer ID", c.name as "select", c.region "from, where" from customers c where c.customer_id <= 3 order by 1

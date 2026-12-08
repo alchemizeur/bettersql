@@ -1,0 +1,1 @@
+with a as (select customer_id, region from customers), b as (select customer_id, count(*) n from orders group by 1) select a.region, sum(b.n) n from a join b using (customer_id) group by a.region order by 1

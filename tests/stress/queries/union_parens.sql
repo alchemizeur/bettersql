@@ -1,0 +1,1 @@
+(select 'a' k, count(*) n from customers) union all (select 'b', count(*) from orders) union select 'c', 1 order by 1

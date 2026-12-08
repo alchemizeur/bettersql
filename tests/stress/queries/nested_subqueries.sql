@@ -1,0 +1,1 @@
+select x.region, x.n from (select c.region, count(*) n from customers c where c.customer_id in (select o.customer_id from orders o where o.amount > (select avg(amount) from orders)) group by c.region) x order by 1

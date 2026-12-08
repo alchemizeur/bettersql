@@ -154,6 +154,11 @@ class Rules(unittest.TestCase):
     def test_missing_grain(self):
         self.assertIn("missing-grain", rules(BAD["select-star"], "duckdb"))
 
+    def test_duckdb_never_pairs_group_by_all_with_qualify(self):
+        listed = G + "SELECT\n    c.region\n    , SUM(c.v) total\nFROM\n    customers c\nGROUP BY\n    c.region\nQUALIFY ROW_NUMBER() OVER (ORDER BY SUM(c.v)) = 1\n"
+        self.assertNotIn("group-by-all", rules(listed, "duckdb"))
+        self.assertIn("not-on-engine", rules(listed.replace("GROUP BY\n    c.region", "GROUP BY ALL"), "duckdb"))
+
     def test_group_by_all_only_where_the_engine_has_it(self):
         self.assertIn("group-by-all", rules(G + BAD["ordinal"], "duckdb"))
         self.assertNotIn("group-by-all", rules(G + BAD["ordinal"], "postgres"))
@@ -229,6 +234,23 @@ class Fix(unittest.TestCase):
                 fixed, _ = fix(sql)
                 self.assertEqual(fixed, want)
                 self.assertEqual(fix(fixed)[0], fixed)
+
+    def test_a_double_dash_inside_a_string_is_not_a_comment(self):
+        sql = G + "select 'a, from -- b' s, c.name from customers c where c.name <> 'x' order by c.name\n"
+        fixed, applied = fix(sql)
+        self.assertFalse([a for a in applied if a.startswith("refused")])
+        self.assertIn("SELECT\n    'a, from -- b' s\n    , c.name\nFROM\n    customers c\n", fixed)
+
+    def test_leading_commas_inside_a_function_keep_their_indent(self):
+        sql = (G + "SELECT\n    d signup_date\nFROM\n    GENERATE_SERIES(\n        DATE '2026-01-01'\n"
+               "        , DATE '2026-01-07'\n        , INTERVAL 1 DAY\n    ) t(d)\n")
+        self.assertEqual(fix(sql)[0], sql)
+        self.assertNotIn("indent", rules(sql, "duckdb"))
+
+    def test_lateral_flatten_after_a_comma_is_not_a_comma_join(self):
+        sql = G + "SELECT\n    e.event_id\n    , i.value:sku::VARCHAR sku\nFROM\n    events e\n    , LATERAL FLATTEN(INPUT => e.payload:items) i\n"
+        self.assertNotIn("comma-join", rules(sql, "snowflake"))
+        self.assertIn("comma-join", rules(G + "SELECT\n    t.a\nFROM\n    t, u\n", "snowflake"))
 
     def test_token_edits_are_flagged_not_made(self):
         cases = {

@@ -1,0 +1,1 @@
+select e.event_id, e.payload->>'$.user.id' uid, e.payload->'$.items' items, json_array_length(e.payload->'$.items') n from events e where e.event_id <= 5 order by 1

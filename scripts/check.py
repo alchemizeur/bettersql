@@ -39,10 +39,22 @@ CLAUSES = re.compile(r"\b(?:from|where|group\s+by|having|qualify|window|order\s+
                      r"(?:(?:inner|left|right|full|cross|asof|positional|semi|anti|natural)\s+(?:outer\s+)?)?join)\b", re.I)
 
 
+QUOTED = re.compile(r"'(?:[^']|'')*'|\"(?:[^\"]|\"\")*\"|--[^\n]*|/\*.*?\*/", re.S)
+
+
+def has_comment(raw, start, stop):
+    return any(m.group()[0] in "-/" for m in QUOTED.finditer(raw) if start <= m.start() < stop)
+
+
 def strip(sql):
-    sql = re.sub(r"--[^\n]*", lambda m: " " * len(m.group()), sql)
-    sql = re.sub(r"/\*.*?\*/", lambda m: re.sub(r"[^\n]", " ", m.group()), sql, flags=re.S)
-    return re.sub(r"'(?:[^']|'')*'", lambda m: "'" + " " * (len(m.group()) - 2) + "'", sql)
+    def blank(m):
+        t = m.group()
+        if t[0] == '"':
+            return t
+        if t[0] == "'":
+            return "'" + re.sub(r"[^\n]", " ", t[1:-1]) + "'"
+        return re.sub(r"[^\n]", " ", t)
+    return QUOTED.sub(blank, sql)
 
 
 def line_of(sql, pos):
@@ -349,7 +361,7 @@ def indents(raw):
             want = wants.get(sql.count("\n", 0, o), base) if o >= 0 else base
         elif re.match(r",?\s*\w+\s+as\s*(?:(?:not\s+)?materialized\s*)?\(", word, re.I):
             want = base
-        elif lv[at] != " " or word.startswith(","):
+        elif lv[at] != " ":
             if STARTERS.match(word):
                 want = base
             elif re.match(r"(?:when|else)\b", word, re.I):
@@ -487,8 +499,16 @@ def check(raw, dialect=None, caps=None):
     for m in re.finditer(r"\bcase\s+when\s+([\w.]+)\s+is\s+null\s+then\s+(.+?)\s+else\s+\1\s+end\b", sql, re.I | re.S):
         add(m.start(), "null-case", NULL_FIX.get(dialect, "use COALESCE"))
 
+    if dialect == "duckdb":
+        for m in re.finditer(r"\bgroup\s+by\s+all\b", sql, re.I):
+            if re.search(r"\bqualify\b", re.split(r"\)|;", sql[m.end():], maxsplit=1)[0], re.I):
+                add(m.start(), "not-on-engine", "DuckDB can't combine QUALIFY with GROUP BY ALL; list the GROUP BY columns")
+
     for m in re.finditer(r"\bgroup\s+by\s+(?!all\b)([^;]+?)(?=\bhaving\b|\border\b|\bqualify\b|\blimit\b|\)|;|$)", sql, re.I | re.S):
         if re.search(r"\b(?:rollup|cube|grouping\s+sets)\b", m.group(1), re.I):
+            continue
+        then = re.split(r"\)|;", sql[m.end():], maxsplit=1)[0]
+        if dialect == "duckdb" and re.search(r"\bqualify\b", then, re.I):
             continue
         if caps.get("group_by_all") is not False:
             add(m.start(), "group-by-all", "use GROUP BY ALL: it groups by every non-aggregate column, so the list can't drift out of sync with SELECT")
@@ -507,7 +527,7 @@ def check(raw, dialect=None, caps=None):
         elif prev not in JOIN_KINDS:
             add(m.start(), "bare-join", "say which join: INNER JOIN or LEFT JOIN")
 
-    for m in re.finditer(r"(?<!distinct )\bfrom\s+[\w.]+(?:\s+(?:as\s+)?(?!(?:%s)\b)\w+)?\s*,\s*[\w.]+" % "|".join(KEYWORDS), sql, re.I):
+    for m in re.finditer(r"(?<!distinct )\bfrom\s+[\w.]+(?:\s+(?:as\s+)?(?!(?:%s)\b)\w+)?\s*,\s*(?!lateral\b|table\s*\(|unnest\s*\()[\w.]+" % "|".join(KEYWORDS), sql, re.I):
         add(m.start(), "comma-join", "comma join is a hidden CROSS JOIN; write INNER JOIN … ON, or CROSS JOIN if that's the point")
 
     for m, _, _, ok in withs(raw):
@@ -603,7 +623,7 @@ def check(raw, dialect=None, caps=None):
             col = layout[b:e].strip()
             if not col or re.fullmatch(r"(?:[\w.]+\.)?\*(?:\s+(?:exclude|replace|rename)\s*\(.*\))?|(?:\w+|\"[^\"]*\")(?:\.(?:\w+|\"[^\"]*\"))*", col, re.I | re.S):
                 continue
-            implicit = re.search(r"[)\w'\"]\s+(\w+|\"[^\"]*\")\s*$", col)
+            implicit = re.search(r"[)}\w'\"]\s+(\w+|\"[^\"]*\")\s*$", col)
             if not re.search(r"\bas\s+(?:\w+|\"[^\"]*\")\s*$", col, re.I) and not (implicit and implicit.group(1).lower() not in KW):
                 at = b + len(layout[b:e]) - len(layout[b:e].lstrip())
                 add(at, "unnamed-expression", f"name this column: {' '.join(col.split())[:40]} <name>")
@@ -737,7 +757,7 @@ def fix(raw):
     spans = []
     for m, start, stop, commas, term in select_lists(sql):
         seg = raw[m.start():stop]
-        if not commas or term not in ("from", "union", "except", "intersect", "into") or "--" in seg or "/*" in seg:
+        if not commas or term not in ("from", "union", "except", "intersect", "into") or has_comment(raw, m.start(), stop):
             continue
         base = indent_of(sql, m.start())
         bounds = [start] + [c + 1 for c in commas]

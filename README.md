@@ -1,5 +1,7 @@
 # bettersql
 
+[![tests](https://github.com/alchemizeur/bettersql/actions/workflows/tests.yml/badge.svg)](https://github.com/alchemizeur/bettersql/actions/workflows/tests.yml)
+
 A Claude skill for a first pass on any SQL, whether an AI wrote it or you did. It cuts the bloat, lays the query
 out in one house style, and catches the bugs that quietly return the wrong rows, using only what your own
 database version supports. Every CTE gets a one-line summary of what a row holds, so the CTE lines read as an
@@ -443,7 +445,7 @@ All 32 query files in the repo (stress set, examples and eval files) keep their 
 | nested subqueries, `NOT EXISTS`, nested `CASE`, window frames, `QUALIFY`, `DISTINCT ON`, `UNION ALL` in parens | ✅ |
 | recursive CTEs, a 60-step CTE chain, `USING` joins, several statements in one file | ✅ |
 | DuckDB lambdas, list comprehensions, structs, JSON arrows, `::` casts, `//` | ✅ |
-| one line with 400 columns and 300 conditions | ✅ in 1 second |
+| one line with 400 columns and 300 conditions | ✅ in 0.1 seconds |
 
 Run it yourself with `python3 tests/stress/run.py`.
 

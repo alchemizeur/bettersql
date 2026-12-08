@@ -151,7 +151,7 @@ def case_hits(sql):
         if (s and (sql[s - 1].isalnum() or sql[s - 1] in "_.$")) or w == w.upper():
             continue
         lw = w.lower()
-        before = sql[:s].rstrip()
+        before = sql[max(0, s - 200):s].rstrip()
         prev = re.search(r"(\w+)\s*$", before)
         prev = prev.group(1).lower() if prev else ""
         after = sql[e:e + 3].lstrip()
@@ -798,8 +798,17 @@ def fix(raw):
     return raw, applied
 
 
+USAGE = """usage: check.py [query.sql] [--dialect duckdb|postgres|snowflake] [--fix]
+  query.sql   the file to check; leave it off (or pass -) to pipe the query in
+  --dialect   check against that engine, using account/<engine>.json if it exists
+  --fix       apply the layout fixes; the original is kept as query.sql.orig"""
+
+
 def main():
     args = sys.argv[1:]
+    if "-h" in args or "--help" in args or (not args and sys.stdin.isatty()):
+        print(USAGE)
+        sys.exit(0)
     dialect, do_fix = None, "--fix" in args
     if do_fix:
         args.remove("--fix")
@@ -810,7 +819,11 @@ def main():
         if dialect not in DEFAULT:
             print(f"Unknown dialect '{dialect}'. Use one of: {', '.join(DEFAULT)}, or leave --dialect off for standard SQL.")
             sys.exit(2)
-    path = args[0] if args else None
+    unknown = [a for a in args if a.startswith("--")]
+    if unknown:
+        print(f"Unknown option {unknown[0]}.\n{USAGE}")
+        sys.exit(2)
+    path = args[0] if args and args[0] != "-" else None
     if path and not pathlib.Path(path).is_file():
         print(f"No file at {path}. Pass the path to a .sql file, or pipe the query in.")
         sys.exit(2)
@@ -822,9 +835,12 @@ def main():
             print(f"BUG in check.py, {r}; skipped that step. Please report it.", file=sys.stderr)
         applied = [a for a in applied if not a.startswith("refused")]
         if path and applied:
-            pathlib.Path(path + ".orig").write_text(raw)
+            orig = pathlib.Path(path + ".orig")
+            kept = orig.exists()
+            if not kept:
+                orig.write_text(raw)
             pathlib.Path(path).write_text(fixed)
-            print(f"fixed {path} (original saved as {path}.orig): " + "; ".join(applied))
+            print(f"fixed {path} ({'earlier original kept' if kept else 'original saved'} as {path}.orig): " + "; ".join(applied))
         elif not path:
             sys.stdout.write(fixed)
             print("\n-- fixed: " + ("; ".join(applied) or "nothing"), file=sys.stderr)

@@ -18,7 +18,10 @@ without `--dialect`. Ask which engine if it isn't clear, and never carry syntax 
 
 ## 1. Know the engine
 1. `python3 "${CLAUDE_SKILL_DIR}/scripts/dictionary.py" status --dialect <duckdb|postgres|snowflake> [--version X]`.
-   If it prints a line starting `ASK:`, ask that question word for word, one at a time.
+   **It never holds up the work.** Do what they asked first, using what you have (point 4 below). If it printed a line
+   starting `ASK:`, put that question after the hand-back, word for word. If it printed two, ask the snapshot
+   one, and the docs one only once that's answered. The only question that comes first is which engine, when
+   you can't tell.
 2. **Docs older than 60 days**, on a yes: read the release notes it names, only what came out after `last_pulled`.
    For each new function, clause or DDL option that replaces a longer pattern, open its own doc page and add a row
    to `references/<engine>.md` with today's date in **checked**, and add any new gotcha to its traps. On DuckDB or
@@ -28,8 +31,11 @@ without `--dialect`. Ask which engine if it isn't clear, and never carry syntax 
 3. **Snapshot missing or stale**, on a yes: `python3 "${CLAUDE_SKILL_DIR}/scripts/dictionary.py" pull --dialect <duckdb|postgres> [--db name]`.
    For Snowflake, have them run `SELECT CURRENT_VERSION();` and export `SHOW FUNCTIONS;` as CSV, then run
    `dictionary.py save file.csv --version X`. Show them what changed.
-4. Use only the `use` list in `account/<engine>.json`, never `not_on_this_version`. With no snapshot, use rows in
-   `references/<engine>.md` whose **since** is at or below their version, and say so.
+4. `dictionary.py use --dialect <engine>` prints what their version has, each construct with the pattern it
+   replaces. Use only that list, never what it marks as not on their version. Don't read `account/<engine>.json`
+   itself: it holds every function name. To check one function or clause, `dictionary.py has NAME --dialect
+   <engine>`. With no snapshot, use rows in `references/<engine>.md` whose **since** is at or below their
+   version, and say so.
 
 ## 2. Check
 `python3 "${CLAUDE_SKILL_DIR}/scripts/check.py" query.sql --dialect <engine>` reads the same snapshot, so it
@@ -40,7 +46,7 @@ sometimes flags a line that's right. You read the query and decide; overrule a f
   first, each with its line and the fix you'd make. Change nothing.
 - **Autofix mode** (only when asked to fix, format, clean up or rewrite): run it with `--fix` first. The script
   only moves whitespace, line breaks and commas and changes keyword case, and refuses any step that would change
-  the query's tokens; it saves `query.sql.orig`. Everything else is yours: make the layout edits in
+  the query's tokens; it saves `query.sql.orig` once and never overwrites it. Everything else is yours: make the layout edits in
   `references/layout.md` (`1=1`, dropping `AS`, inline summaries, `INNER JOIN`, `COALESCE`), then fix the rest by
   reading the query:
   - `GROUP BY ALL` once the grouped columns are exactly the non-aggregate `SELECT` columns.
@@ -98,6 +104,7 @@ A clean check isn't the finish line. Read the query and confirm each of these yo
 
 ## 4. Hand it back
 The SQL, then a few lines at most, and only what the writer needs to act on: any fix that changed the results,
-anything left as is and why, and any question (like the time zone). Don't list the checks you ran, the layout
+anything left as is and why, and any question (like the time zone). An `ASK:` from step 1 goes last, on its own
+line. Don't list the checks you ran, the layout
 changes or the routine fixes; the SQL shows those. If unsure a construct exists, check the engine (step 1) or its
 official docs; never guess at syntax.

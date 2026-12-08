@@ -227,6 +227,21 @@ def status(a):
         sys.exit(2)
 
 
+def use(a):
+    s = load(a.dialect)
+    if not s:
+        print(f"No snapshot yet. Use the rows in references/{a.dialect}.md whose since is at or below their version.")
+        sys.exit(2)
+    print(f"{a.dialect} {s['version']}, pulled {s['pulled']}. Use:")
+    for r in s["use"]:
+        print(f"  {r['construct']}  <-  {r['replaces']}" + (f"  ({r['note']})" if r.get("note") else ""))
+    for key, label in (("not_on_this_version", "Not on this version, don't use"), ("unchecked", "Unchecked, confirm in the docs first")):
+        if s[key]:
+            print(f"{label}:")
+            for r in s[key]:
+                print(f"  {r['construct']}" + (f" (since {r['since']})" if r.get("since") else ""))
+
+
 def has(a):
     s = load(a.dialect)
     if not s:
@@ -270,6 +285,9 @@ def main():
     p.add_argument("--version", required=True)
     p.add_argument("--today")
     p.set_defaults(run=save)
+    p = sub.add_parser("use")
+    p.add_argument("--dialect", choices=DIALECTS, required=True)
+    p.set_defaults(run=use)
     p = sub.add_parser("has")
     p.add_argument("names", nargs="+")
     p.add_argument("--dialect", choices=DIALECTS, required=True)

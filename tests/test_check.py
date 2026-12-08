@@ -1,6 +1,8 @@
 import pathlib
 import subprocess
 import sys
+import tempfile
+import time
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -304,6 +306,31 @@ class Errors(unittest.TestCase):
         r = run("--dialect", "mysql", stdin="SELECT 1")
         self.assertEqual(r.returncode, 2)
         self.assertIn("Unknown dialect", r.stdout)
+
+    def test_help_and_unknown_options(self):
+        self.assertIn("usage: check.py", run("--help").stdout)
+        r = run("--dialect=duckdb", stdin="SELECT 1")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("Unknown option --dialect=duckdb", r.stdout)
+
+    def test_a_dash_reads_the_piped_query(self):
+        self.assertIn("stdin:1  null-compare", run("-", stdin="SELECT a FROM t WHERE a = NULL").stdout)
+
+    def test_a_second_fix_keeps_the_first_original(self):
+        with tempfile.TemporaryDirectory() as d:
+            q = pathlib.Path(d) / "q.sql"
+            q.write_text("select a from t\n")
+            run(str(q), "--fix")
+            q.write_text(q.read_text() + "select b from t\n")
+            r = run(str(q), "--fix")
+            self.assertEqual(pathlib.Path(str(q) + ".orig").read_text(), "select a from t\n")
+            self.assertIn("earlier original kept", r.stdout)
+
+    def test_a_huge_query_stays_fast(self):
+        sql = "select " + ",".join(f"c{i} as x{i}" for i in range(2000)) + " from t"
+        start = time.time()
+        fix(sql)
+        self.assertLess(time.time() - start, 2)
 
 
 if __name__ == "__main__":

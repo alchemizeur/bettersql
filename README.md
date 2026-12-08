@@ -7,7 +7,12 @@ out in one house style, and catches the bugs that quietly return the wrong rows,
 database version supports. Every CTE gets a one-line summary of what a row holds, so the CTE lines read as an
 outline of the whole query, for a person or an AI.
 
-**In short: same answer, cleaner query, bugs named.**
+**In short, you should be left with the same answer, cleaner queries and more obvious bugs named.**
+
+There will most likely be a time in the future where SQL users will not need to write SQL, but right now, we are in
+this strange time where AI enablement both wants automation of SQL while still testing potential candidates on their 
+SQL knowledge in interviews. Therefore, we want to be able to keep SQL output during evaluation clear, readable, using
+the most up-to-date features and functions while being relatively easy to follow.
 
 Ask it things like:
 - "run this query": the query formatted, then run on your database (anything that writes asks first), with the rows
@@ -24,7 +29,7 @@ Ask it things like:
 - [Install and requirements](#install-and-requirements)
 - [Supported databases](#supported-databases)
 - [Formatting rules (the house layout)](#formatting-rules-the-house-layout)
-- [Wrong-result bugs it catches](#wrong-result-bugs-it-catches)
+- [Wrong-result bugs caught!](#wrong-result-bugs-caught)
 - [Timestamp bugs it catches](#timestamp-bugs-it-catches)
 - [How it keeps up with database versions](#how-it-keeps-up-with-database-versions)
 - [Running the check script](#running-the-check-script)
@@ -34,6 +39,8 @@ Ask it things like:
 - [License](#license)
 
 ## How the script and Claude split the work
+bettersql is two parts that run in order: a small script that makes the changes that are always safe, then
+Claude, which makes the ones that need judgment.
 ```mermaid
 flowchart LR
     A[Your SQL] --> B["Script<br>layout only"]
@@ -50,12 +57,13 @@ flowchart LR
 ## Example: one query, from paste to hand-back
 On Postgres, from paste to hand-back.
 
-**1. What you paste**
+**1. Example query of what could be pasted:**
 ```sql
 select c.customer_id,c.name,sum(o.amount) as total from customers as c left join orders o on c.customer_id=o.customer_id where o.status_id=3 and o.created_at>='2026-01-01' group by c.customer_id,c.name order by 1
 ```
 
-**2. After the script:** 6 findings left for Claude (`missing-grain`, `alias-as` ×2, `left-join-where`,
+**2. Script review:** the layout is fixed (line breaks, indents, commas, keyword case) and nothing else has
+changed. 6 findings are left for Claude (`missing-grain`, `alias-as` ×2, `left-join-where`,
 `where-one-equals-one`, `ordinal`).
 ```sql
 SELECT
@@ -77,7 +85,8 @@ ORDER BY
     1
 ```
 
-**3. After Claude:** 0 findings.
+**3. After Claude:** Claude adds the context that makes it readable (the grain line, clear names) and fixes what
+the script only flagged. 0 findings.
 ```sql
 -- one row per customer: total of their status-3 orders since 2026-01-01
 
@@ -190,8 +199,8 @@ ORDER BY
 
 </details>
 
-## Wrong-result bugs it catches
-These don't just make SQL longer. They return the wrong rows, and nothing errors.
+## Wrong-result bugs caught!
+In addition to the formatting, this also catches some common bugs that run fine and return the wrong rows.
 
 | bug | what goes wrong | the fix |
 | --- | --- | --- |
@@ -444,6 +453,22 @@ Five are fixed by the script (marked ✅ under "Checks for layout"); Claude make
 </details>
 
 ## Benchmark results
+
+TPC-H and TPC-DS are the industry's standard database benchmarks: fixed sets of queries that database makers run to show how fast and
+correct their engines are. They're published by the TPC (Transaction Processing Performance Council), a
+nonprofit, so everyone tests against the same queries. They make a good test here because they're complicated
+SQL written by someone else, not queries written to pass this check.
+- **TPC-H**: 22 queries over a made-up wholesale supplier (orders, line items, customers, suppliers, parts,
+  regions). Classic business questions, like revenue by region for a year or which suppliers ship late.
+- **TPC-DS**: 99 queries over a made-up retail chain that sells in stores, online and by catalog, with returns and
+  promotions. "DS" stands for decision support, meaning analytics. These are much harder: long CTE chains, window
+  functions, `ROLLUP`, big `UNION ALL`s and subqueries inside subqueries.
+
+DuckDB generates both the queries and matching data (scale factor 0.1, a tenth of the standard 1 GB size).
+Everything `--fix` left for Claude is a judgment call (`AS` aliases, comma joins, `1=1`, `GROUP BY ALL`, missing
+grain lines and CTE summaries). Run it with `python3 tests/stress/tpc.py`; it needs DuckDB's official `tpch` and
+`tpcds` extensions (`duckdb -c "INSTALL tpch; INSTALL tpcds;"`).
+
 Stress-tested on 2026-12-08, on DuckDB v2.0.0 and Postgres 15.2.
 
 | test | what ran | result |
@@ -468,26 +493,6 @@ All 32 query files in the repo (stress set, examples and eval files) keep their 
 | one line with 400 columns and 300 conditions | ✅ in 0.1 seconds |
 
 Run it yourself with `python3 tests/stress/run.py`.
-
-</details>
-
-<details>
-<summary>Definitions: what TPC-H and TPC-DS are, and how they were run</summary>
-
-The industry's standard database benchmarks: fixed sets of queries that database makers run to show how fast and
-correct their engines are. They're published by the TPC (Transaction Processing Performance Council), a
-nonprofit, so everyone tests against the same queries. They make a good test here because they're complicated
-SQL written by someone else, not queries written to pass this check.
-- **TPC-H**: 22 queries over a made-up wholesale supplier (orders, line items, customers, suppliers, parts,
-  regions). Classic business questions, like revenue by region for a year or which suppliers ship late.
-- **TPC-DS**: 99 queries over a made-up retail chain that sells in stores, online and by catalog, with returns and
-  promotions. "DS" stands for decision support, meaning analytics. These are much harder: long CTE chains, window
-  functions, `ROLLUP`, big `UNION ALL`s and subqueries inside subqueries.
-
-DuckDB generates both the queries and matching data (scale factor 0.1, a tenth of the standard 1 GB size).
-Everything `--fix` left for Claude is a judgment call (`AS` aliases, comma joins, `1=1`, `GROUP BY ALL`, missing
-grain lines and CTE summaries). Run it with `python3 tests/stress/tpc.py`; it needs DuckDB's official `tpch` and
-`tpcds` extensions (`duckdb -c "INSTALL tpch; INSTALL tpcds;"`).
 
 </details>
 

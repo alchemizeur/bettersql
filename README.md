@@ -44,14 +44,14 @@ Claude, which makes the ones that need judgment.
 ```mermaid
 flowchart LR
     A[Your SQL] --> B["Script<br>layout only"]
-    B -->|same tokens, proven| C["Claude<br>edits that need judgment"]
+    B -->|same elements, proven| C["Claude<br>edits that need judgment"]
     C -->|same rows, or it says so| D[Query and a few notes]
 ```
 
 | | the script (`check.py --fix`) | Claude |
 | --- | --- | --- |
 | **changes** | whitespace, line breaks, comma placement, keyword case | everything that changes the query's words: `1=1`, dropping `AS`, CTE summaries, `INNER JOIN`, `COALESCE`, `GROUP BY ALL`, anti-joins, renames, bug fixes |
-| **its test** | same tokens: the query's words, names, numbers, strings and symbols are identical before and after, or the step is refused | same rows: it checks by results, and says plainly when a fix changes them |
+| **its test** | same elements: the query's words, names, numbers, strings and symbols are identical before and after, or the step is refused | same rows: it checks by results, and says plainly when a fix changes them |
 | **how** | deterministic, Python standard library only | reads the query, follows `references/layout.md`, overrules a finding when the SQL is right |
 
 ## Example: one query, from paste to hand-back
@@ -473,12 +473,12 @@ Stress-tested on 2026-12-08, on DuckDB v2.0.0 and Postgres 15.2.
 
 | test | what ran | result |
 | --- | --- | --- |
-| stress set | 24 deliberately hard queries through `--fix`, then on DuckDB before and after | 24 / 24 keep their tokens, are stable on a second `--fix`, and return the same rows |
+| stress set | 24 deliberately hard queries through `--fix`, then on DuckDB before and after | 24 / 24 keep their elements, are stable on a second `--fix`, and return the same rows |
 | TPC-H | 22 standard benchmark queries | 22 / 22, 0 layout findings left, 2 ms per query |
 | TPC-DS | 99 standard benchmark queries | 99 / 99, 0 layout findings left, 17 ms per query |
 | the skill | six cold runs of a fresh Claude with only this skill | six of six behaved correctly; none changed a database |
 
-All 32 query files in the repo (stress set, examples and eval files) keep their tokens and are stable too.
+All 32 query files in the repo (stress set, examples and eval files) keep their elements and are stable too.
 
 <details>
 <summary>Stress set: what the 24 queries contain</summary>
@@ -517,7 +517,7 @@ scenario is saved in `evals/` (5 to 10).
 <summary>Problems the benchmark found (seven, all fixed)</summary>
 
 All were fixed the same day, and each now has a test.
-- `--` inside a string was read as a comment. The token guard caught it and refused the step, so nothing broke.
+- `--` inside a string was read as a comment. The script's same-elements test caught it and refused the step, so nothing broke.
 - Leading commas inside a function call were pulled out of line.
 - `, LATERAL FLATTEN` was flagged as a comma join, though it's how Snowflake documents it.
 - A `{{placeholder}}` made a column look unnamed.

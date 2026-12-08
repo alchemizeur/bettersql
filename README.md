@@ -105,7 +105,7 @@ writes the smallest query that answers the question, and runs a rule-based check
 - `scripts/check.py`: the check, deterministic and Python standard library only
 - `examples/duckdb/`, `examples/postgres/`, `examples/snowflake/`: a bloated query and its lean rewrite
 - `tests/`: tests for the check and the freshness asks (`python3 -m unittest discover -s tests`); run them after changing a rule
-- `tests/stress/`: the stress benchmark below: 24 hard queries, a small shop database, and `run.py`
+- `tests/stress/`: the benchmarks below: 24 hard queries, a small shop database and `run.py`, plus `tpc.py` for TPC-H and TPC-DS
 - `evals/`: ten scenarios to run the skill against (review, autofix, timestamps, running a query, and the six from the stress benchmark), each with the behavior to expect
 
 ## Install
@@ -342,6 +342,28 @@ the repo (stress set, examples and eval files) keep their tokens and are stable 
 ```
 python3 tests/stress/run.py
 ```
+
+**Real-world SQL: TPC-H and TPC-DS.** These are the industry's standard database benchmarks: fixed sets of
+queries that database makers run to show how fast and correct their engines are. They're published by the TPC
+(Transaction Processing Performance Council), a nonprofit, so everyone tests against the same queries. They make a
+good test here because they're complicated SQL written by someone else, not queries written to pass this check.
+- **TPC-H**: 22 queries over a made-up wholesale supplier (orders, line items, customers, suppliers, parts,
+  regions). Classic business questions, like revenue by region for a year or which suppliers ship late.
+- **TPC-DS**: 99 queries over a made-up retail chain that sells in stores, online and by catalog, with returns and
+  promotions. "DS" stands for decision support, meaning analytics. These are much harder: long CTE chains, window
+  functions, `ROLLUP`, big `UNION ALL`s and subqueries inside subqueries.
+
+DuckDB generates both the queries and matching data (scale factor 0.1, a tenth of the standard 1 GB size):
+
+| benchmark | queries | reformatted by `--fix` | same tokens, stable, same rows | layout findings left |
+| --- | --- | --- | --- | --- |
+| TPC-H | 22 | 22 | 22 / 22 | 0 |
+| TPC-DS | 99 | 99 | 99 / 99 | 0 |
+
+`--fix` took 2 ms per TPC-H query and 17 ms per TPC-DS query on average. Everything it left for Claude is a
+judgment call (`AS` aliases, comma joins, `1=1`, `GROUP BY ALL`, missing grain lines and CTE summaries). Run it
+with `python3 tests/stress/tpc.py`; it needs DuckDB's official `tpch` and `tpcds` extensions
+(`duckdb -c "INSTALL tpch; INSTALL tpcds;"`).
 
 **The skill.** Six cold runs, each a fresh Claude (Opus 5.5) with only this skill installed and no hint of what was
 being checked. Each scenario is saved in `evals/` (5 to 10):

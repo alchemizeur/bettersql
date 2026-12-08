@@ -1,3 +1,4 @@
 account/
 __pycache__/
 *.orig
+.idea/

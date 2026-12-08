@@ -326,6 +326,17 @@ class Errors(unittest.TestCase):
             self.assertEqual(pathlib.Path(str(q) + ".orig").read_text(), "select a from t\n")
             self.assertIn("earlier original kept", r.stdout)
 
+    def test_a_query_over_the_size_limit_is_refused(self):
+        r = run(stdin="SELECT 1 -- " + "x" * checker.MAX_CHARS)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("the check takes up to 100,000", r.stdout)
+
+    def test_long_words_and_long_blank_runs_stay_fast(self):
+        for sql in ("select " + "a" * 20000 + "_at = '2026-01-01' from t", "select a" + " " * 20000 + "as b from t"):
+            start = time.time()
+            check(sql, "duckdb", DEFAULT["duckdb"])
+            self.assertLess(time.time() - start, 2)
+
     def test_a_huge_query_stays_fast(self):
         sql = "select " + ",".join(f"c{i} as x{i}" for i in range(2000)) + " from t"
         start = time.time()

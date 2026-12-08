@@ -1,6 +1,7 @@
 import json
 import pathlib
 import re
+import signal
 import sys
 
 ACCOUNT = pathlib.Path(__file__).resolve().parent.parent / "account"
@@ -320,7 +321,7 @@ def alias_as(raw):
             yield m.start(1), m.end(1)
     for _, start, stop, commas, _ in select_lists(sql):
         for b, e in zip([start] + [c + 1 for c in commas], commas + [stop]):
-            a = re.search(r"\s+(as)\s+(\w+|\"[^\"]*\")\s*$", sql[b:e], re.I)
+            a = re.search(r"(?<!\s)\s+(as)\s+(\w+|\"[^\"]*\")\s*$", sql[b:e], re.I)
             if a and top_level(sql[b:e])[a.start(1)] != " " and not needs_as(raw[b + a.start(2):b + a.end(2)]):
                 yield b + a.start(), b + a.start(2)
 
@@ -578,11 +579,11 @@ def check(raw, dialect=None, caps=None):
     for m in re.finditer(r"\bnot\s+in\s*\([^()]*\bnull\b[^()]*\)", sql, re.I):
         add(m.start(), "null-compare", "NOT IN (..., NULL) is never true, so it returns no rows; drop the NULL, and add OR ... IS NULL if NULLs should count")
 
-    for m in re.finditer(r"([\w.]+)\s+between\b", sql, re.I):
+    for m in re.finditer(r"(?<![\w.])([\w.]+)\s+between\b", sql, re.I):
         if TIME_COL.fullmatch(m.group(1)):
             add(m.start(), "between-timestamp", f"BETWEEN includes the end instant; on '{m.group(1)}' use >= start AND < the day after")
 
-    col = r"([\w.]*(?:_at|_ts|_time|timestamp|datetime))\b"
+    col = r"(?<![\w.])([\w.]*(?:_at|_ts|_time|timestamp|datetime))\b"
     for m in re.finditer(col + r"\s*(<=|=)\s*('[^']*'|current_date\b)", sql, re.I):
         lit = raw[m.start(3):m.end(3)]
         if m.group(2) == "<=" and (DATE_ONLY.fullmatch(lit) or END_OF_DAY.fullmatch(lit)):
@@ -804,8 +805,24 @@ USAGE = """usage: check.py [query.sql] [--dialect duckdb|postgres|snowflake] [--
   --fix       apply the layout fixes; the original is kept as query.sql.orig"""
 
 
+TIME_LIMIT = 30
+MAX_CHARS = 100_000
+
+
+SAVED = []
+
+
+def too_slow(*_):
+    after = f"The layout fixes were already saved (original in {SAVED[0]}.orig); the findings weren't listed." if SAVED else "Nothing was changed."
+    print(f"Stopped after {TIME_LIMIT} seconds: this input is too large or too unusual for the check. {after}")
+    sys.exit(2)
+
+
 def main():
     args = sys.argv[1:]
+    if hasattr(signal, "SIGALRM"):
+        signal.signal(signal.SIGALRM, too_slow)
+        signal.alarm(TIME_LIMIT)
     if "-h" in args or "--help" in args or (not args and sys.stdin.isatty()):
         print(USAGE)
         sys.exit(0)
@@ -828,6 +845,9 @@ def main():
         print(f"No file at {path}. Pass the path to a .sql file, or pipe the query in.")
         sys.exit(2)
     raw = open(path).read() if path else sys.stdin.read()
+    if len(raw) > MAX_CHARS:
+        print(f"{path or 'The query'} is {len(raw):,} characters; the check takes up to {MAX_CHARS:,}. Split it and check the parts.")
+        sys.exit(2)
     caps, source = capabilities(dialect)
     if do_fix:
         fixed, applied = fix(raw)
@@ -840,6 +860,7 @@ def main():
             if not kept:
                 orig.write_text(raw)
             pathlib.Path(path).write_text(fixed)
+            SAVED.append(path)
             print(f"fixed {path} ({'earlier original kept' if kept else 'original saved'} as {path}.orig): " + "; ".join(applied))
         elif not path:
             sys.stdout.write(fixed)

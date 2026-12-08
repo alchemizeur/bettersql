@@ -70,7 +70,13 @@ def reference(d):
 def probes(d):
     text = (REFS / "probes.md").read_text()
     part = text.split(f"## {SECTION[d]}\n", 1)[1].split("\n## ", 1)[0]
-    return {r["id"]: re.search(r"`([^`]+)`", r["probe"]).group(1) for r in table(part.split("\n"), "id")}
+    found = {r["id"]: re.search(r"`([^`]+)`", r["probe"]).group(1) for r in table(part.split("\n"), "id")}
+    for name, sql in found.items():
+        if "\\" in sql or sql.lstrip().startswith("."):
+            print(f"Refusing to run references/probes.md: probe '{name}' has a backslash or starts with a dot, "
+                  f"which psql and duckdb read as a command for the shell. Remove it.")
+            sys.exit(2)
+    return found
 
 
 def builtins(rows, d):
@@ -144,12 +150,12 @@ def write(a, d, ver, fns, passed):
 
 
 def run_duckdb(sql):
-    return subprocess.run([shutil.which("duckdb"), "-csv", "-c", sql], capture_output=True, text=True)
+    return subprocess.run([shutil.which("duckdb"), "-safe", "-csv", "-c", sql], capture_output=True, text=True)
 
 
 def run_postgres(sql, db):
     cmd = [shutil.which("psql"), "-X", "-q", "-At", "-v", "ON_ERROR_STOP=1"] + (["-d", db] if db else [])
-    return subprocess.run(cmd, input=sql, capture_output=True, text=True)
+    return subprocess.run(cmd + ["-c", sql], capture_output=True, text=True)
 
 
 def pull(a):
@@ -160,6 +166,9 @@ def pull(a):
         sys.exit(2)
     if d == "duckdb":
         r = run_duckdb("SELECT version()")
+        if r.returncode:
+            print(f"Couldn't run duckdb in safe mode: {r.stderr.strip()}\nUpdate the duckdb CLI to a version that has the -safe flag.")
+            sys.exit(2)
         ver = r.stdout.split("\n")[1].strip()
         out = run_duckdb("SELECT function_name, internal FROM duckdb_functions()").stdout
         fns = builtins(csv.DictReader(io.StringIO(out)), "duckdb")

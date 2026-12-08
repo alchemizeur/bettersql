@@ -19,6 +19,69 @@ Ask it things like:
 - "what's new in my Postgres": what your version can use
 - "why is this SQL so long": where the bloat is
 
+## An example
+On Postgres, from paste to hand-back.
+
+**1. What you paste**
+```sql
+select c.customer_id,c.name,sum(o.amount) as total from customers as c left join orders o on c.customer_id=o.customer_id where o.status_id=3 and o.created_at>='2026-01-01' group by c.customer_id,c.name order by 1
+```
+
+**2. After the script (`--fix`):** layout only, with the tokens proven unchanged.
+```sql
+SELECT
+    c.customer_id
+    , c.name
+    , SUM(o.amount) AS total
+FROM
+    customers AS c
+LEFT JOIN
+    orders o
+    ON c.customer_id=o.customer_id
+WHERE
+    o.status_id=3
+    AND o.created_at>='2026-01-01'
+GROUP BY
+    c.customer_id
+    , c.name
+ORDER BY
+    1
+```
+It leaves 6 findings for judgment: `missing-grain`, `alias-as` ×2, `left-join-where`, `where-one-equals-one` and
+`ordinal`.
+
+**3. After Claude:** 0 findings.
+```sql
+-- one row per customer: total of their status-3 orders since 2026-01-01
+
+SELECT
+    c.customer_id
+    , c.name
+    , COALESCE(SUM(o.amount), 0) total
+FROM
+    customers c
+LEFT JOIN
+    orders o
+    ON o.customer_id = c.customer_id
+    AND o.status_id = 3 -- TODO: what does 3 mean?
+    AND o.created_at >= '2026-01-01'
+GROUP BY
+    c.customer_id
+    , c.name
+ORDER BY
+    c.customer_id
+```
+With a few lines for the writer:
+> - **This changes the results.** The filters were in `WHERE`, which quietly turned the left join into an inner
+>   join, so customers with no matching orders disappeared. They're in `ON` now, so every customer shows up, with
+>   `0` if they have none. If you only wanted customers with orders, say so and I'll make it an `INNER JOIN`.
+> - **What does `status_id = 3` mean?** I'll put it in the comment.
+
+The script did the line breaks, indents, commas and case. Claude added the grain line, dropped `AS`, named the
+`ORDER BY` column, spaced the `=` signs, added the `COALESCE`, made the bug fix that changes the results, and
+asked about the magic number. There's no `WHERE 1=1` because no conditions were left once the filters moved into
+the join.
+
 ## Dialects
 | dialect | status |
 | --- | --- |
